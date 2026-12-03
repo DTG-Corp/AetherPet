@@ -68,6 +68,15 @@ fn daemon_already_running() -> bool {
     .is_ok()
 }
 
+fn open_url_in_browser(url: &str) {
+    #[cfg(target_os = "macos")]
+    let _ = Command::new("open").arg(url).spawn();
+    #[cfg(target_os = "windows")]
+    let _ = Command::new("cmd").args(["/C", "start", "", url]).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let _ = Command::new("xdg-open").arg(url).spawn();
+}
+
 fn stop_child_daemon(state: &DaemonProcess) {
     if let Ok(mut guard) = state.0.lock() {
         if let Some(mut child) = guard.take() {
@@ -116,10 +125,11 @@ fn main() {
             }
 
             let open_dash = MenuItemBuilder::with_id("dashboard", "Open Dashboard").build(app)?;
+            let open_web = MenuItemBuilder::with_id("web_ui", "Open Web UI").build(app)?;
             let center_pet = MenuItemBuilder::with_id("center_pet", "Center Pet").build(app)?;
             let exit_item = MenuItemBuilder::with_id("exit", "Exit AetherPet").build(app)?;
             let tray_menu = MenuBuilder::new(app)
-                .items(&[&open_dash, &center_pet, &exit_item])
+                .items(&[&open_dash, &open_web, &center_pet, &exit_item])
                 .build()?;
 
             let mut tray_builder = TrayIconBuilder::new()
@@ -128,6 +138,9 @@ fn main() {
                 .on_menu_event(|app_handle, event| match event.id().as_ref() {
                     "dashboard" => {
                         open_dashboard_window(app_handle.clone());
+                    }
+                    "web_ui" => {
+                        open_url_in_browser("http://127.0.0.1:7878/?view=dashboard");
                     }
                     "center_pet" => {
                         if let Some(win) = app_handle.get_webview_window("pet") {

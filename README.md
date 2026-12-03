@@ -29,6 +29,17 @@ AetherPet monitors token usage, streaming speed (TPS), TTFT, latency, and estima
   - **Linux (`collector-linux-ebpf`):** eBPF `SSL_write` / `SSL_read` uprobe/uretprobe collector (`aya` + `aya-ebpf`) with `RingBuf` and `/proc/<pid>/maps` + cgroup container resolution.
   - **Antigravity CLI Watcher:** Tails `~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript.jsonl` for exact `input_tokens`, `cache_read_tokens`, and `output_tokens`.
   - **Cursor IDE Hook:** Auto-installs `~/.cursor/hooks.json` (`afterAgentResponse`) forwarding telemetry to `POST /api/ingest`.
+  - **Grok Bot Watcher:** Watches `~/Library/Application Support/Grok Bot/sand-client-persistence/*.blob` (Base32-encoded `.transcript.replicas.<uuid>.blob` files) and counts tokens via `tiktoken-rs`.
+
+---
+
+## Tested Agents
+
+| Agent | Integration Method | Status | Notes |
+| --- | --- | --- | --- |
+| **Antigravity CLI (`agy`)** | `antigravity_watcher` (`transcript.jsonl`) | Tested | Exact `input_tokens`, `cache_read_tokens`, `output_tokens` |
+| **Cursor IDE** | `cursor_hook` (`afterAgentResponse`) | Tested | Auto-installed `~/.cursor/hooks.json` → `/api/ingest` |
+| **Grok Bot (`com.anysphere.sand`)** | `grok_bot_watcher` (`sand-client-persistence/*.blob`) | Tested | Decodes Base32 transcript replicas; estimates tokens with `tiktoken-rs` |
 
 ---
 
@@ -45,7 +56,7 @@ AetherPet/
 │   ├── monitor-core/              # HTTP/1.1 & HTTP/2 parser, gzip/brotli, SSE parser, tiktoken-rs, SQLite WAL
 │   ├── collector-mitm/            # Selective MITM proxy (hudsucker + rcgen) & OS trust/proxy/PID helpers
 │   ├── collector-linux-ebpf/      # Linux eBPF uprobe collector (aya) + kernel program in ebpf-prog/
-│   ├── monitor-daemon/            # Background daemon (Axum WS/REST, Antigravity watcher, Cursor hook)
+│   ├── monitor-daemon/            # Background daemon (Axum WS/REST, Antigravity/Grok Bot watchers, Cursor hook)
 │   └── pet-ui/                    # Tauri v2 + React + TypeScript Floating Pet & Dashboard
 ```
 

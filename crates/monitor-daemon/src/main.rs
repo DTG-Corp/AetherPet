@@ -3,6 +3,9 @@
 
 mod antigravity_watcher;
 mod cursor_hook;
+mod grok_bot_watcher;
+
+include!(concat!(env!("OUT_DIR"), "/embedded_ui.rs"));
 
 use anyhow::Result;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -206,6 +209,7 @@ async fn main() -> Result<()> {
     // Antigravity CLI transcript watcher (captures exact input/output tokens from `agy`)
     if collector_mode != "simulate" {
         antigravity_watcher::spawn_antigravity_watcher(state.engine.clone());
+        grok_bot_watcher::spawn_grok_bot_watcher(state.engine.clone());
     }
 
     // Bind IPC/WebSocket listener before modifying OS proxy settings so a port
@@ -267,6 +271,7 @@ async fn main() -> Result<()> {
         .route("/api/stats/periods", get(get_period_stats))
         .route("/api/command", post(post_command))
         .route("/api/ingest", post(post_ingest))
+        .fallback(serve_embedded_ui)
         .layer(middleware::from_fn(cors_middleware))
         .with_state(state);
 
@@ -353,6 +358,35 @@ async fn wait_for_shutdown_signal() {
     {
         let _ = tokio::signal::ctrl_c().await;
     }
+}
+
+async fn serve_embedded_ui(uri: axum::http::Uri) -> Response {
+    let raw_path = uri.path().trim_start_matches('/');
+    if raw_path == "ws" || raw_path.starts_with("api/") {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+
+    let lookup = if raw_path.is_empty() {
+        "index.html"
+    } else {
+        raw_path
+    };
+
+    if let Some((mime, bytes)) = get_embedded_asset(lookup) {
+        return (StatusCode::OK, [(header::CONTENT_TYPE, mime)], bytes).into_response();
+    }
+
+    if !lookup.contains('.') {
+        if let Some((mime, bytes)) = get_embedded_asset("index.html") {
+            return (StatusCode::OK, [(header::CONTENT_TYPE, mime)], bytes).into_response();
+        }
+    }
+
+    (
+        StatusCode::NOT_FOUND,
+        "AetherPet Web UI assets not embedded. Build crates/pet-ui first.",
+    )
+        .into_response()
 }
 
 async fn cors_middleware(req: Request<axum::body::Body>, next: Next) -> Response {
