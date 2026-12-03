@@ -6,6 +6,9 @@ interface PetCanvasProps {
   tps: number;
   isSleeping: boolean;
   paused: boolean;
+  level?: number;
+  accentColor?: string;
+  justLeveledUp?: boolean;
 }
 
 interface Orb {
@@ -25,15 +28,44 @@ interface Smoke {
   alpha: number;
 }
 
+interface Sparkle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  alpha: number;
+  color: string;
+}
+
 export const PetCanvas: React.FC<PetCanvasProps> = ({
   state,
   tps,
   isSleeping,
   paused,
+  level = 1,
+  accentColor = "#a78bfa",
+  justLeveledUp = false,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const stateRef = useRef({ state, tps, isSleeping, paused });
-  stateRef.current = { state, tps, isSleeping, paused };
+  const stateRef = useRef({
+    state,
+    tps,
+    isSleeping,
+    paused,
+    level,
+    accentColor,
+    justLeveledUp,
+  });
+  stateRef.current = {
+    state,
+    tps,
+    isSleeping,
+    paused,
+    level,
+    accentColor,
+    justLeveledUp,
+  };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -50,13 +82,21 @@ export const PetCanvas: React.FC<PetCanvasProps> = ({
 
     const orbs: Orb[] = [];
     const smokes: Smoke[] = [];
+    const sparkles: Sparkle[] = [];
     let rafId = 0;
     let startTime = performance.now();
 
     const render = (now: number) => {
       const t = (now - startTime) / 1000;
-      const { state: st, tps: currentTps, isSleeping: sleepy, paused: isPaused } =
-        stateRef.current;
+      const {
+        state: st,
+        tps: currentTps,
+        isSleeping: sleepy,
+        paused: isPaused,
+        level: petLevel,
+        accentColor: tierColor,
+        justLeveledUp: levelUpBurst,
+      } = stateRef.current;
 
       ctx.clearRect(0, 0, width, height);
 
@@ -84,6 +124,22 @@ export const PetCanvas: React.FC<PetCanvasProps> = ({
           vy: -0.9 - Math.random() * 0.6,
           radius: 5 + Math.random() * 5,
           alpha: 0.75,
+        });
+      }
+
+      // Spawn celebratory sparkles on level up
+      if (levelUpBurst && Math.random() < 0.38) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 1.1 + Math.random() * 1.8;
+        const palette = ["#fde047", "#34d399", "#38bdf8", tierColor];
+        sparkles.push({
+          x: width / 2 + (Math.random() - 0.5) * 24,
+          y: height / 2 + (Math.random() - 0.5) * 24,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 0.8,
+          size: 2 + Math.random() * 2.5,
+          alpha: 1,
+          color: palette[Math.floor(Math.random() * palette.length)],
         });
       }
 
@@ -161,6 +217,69 @@ export const PetCanvas: React.FC<PetCanvasProps> = ({
       ctx.beginPath();
       ctx.roundRect(cx - 36, cy - 34, 72, 66, 30);
       ctx.fill();
+
+      // Level-based evolution visuals
+      if (!isPaused && petLevel >= 3) {
+        // Forehead gem
+        ctx.save();
+        ctx.fillStyle = tierColor;
+        ctx.shadowColor = tierColor;
+        ctx.shadowBlur = 8;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - 31);
+        ctx.lineTo(cx + 4.5, cy - 25);
+        ctx.lineTo(cx, cy - 20);
+        ctx.lineTo(cx - 4.5, cy - 25);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      if (!isPaused && petLevel >= 5) {
+        // Floating halo ring above head
+        ctx.save();
+        ctx.strokeStyle = tierColor;
+        ctx.lineWidth = 2;
+        ctx.globalAlpha = 0.85;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy - 45 + Math.sin(t * 3) * 1.5, 16, 4.5, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (!isPaused && petLevel >= 9) {
+        // Celestial crown
+        ctx.save();
+        ctx.fillStyle = "#fde047";
+        ctx.beginPath();
+        ctx.moveTo(cx - 12, cy - 34);
+        ctx.lineTo(cx - 14, cy - 46);
+        ctx.lineTo(cx - 5, cy - 39);
+        ctx.lineTo(cx, cy - 49);
+        ctx.lineTo(cx + 5, cy - 39);
+        ctx.lineTo(cx + 14, cy - 46);
+        ctx.lineTo(cx + 12, cy - 34);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      if (!isPaused && petLevel >= 7) {
+        // Orbiting aether wisps
+        const wispCount = petLevel >= 9 ? 3 : 2;
+        for (let w = 0; w < wispCount; w++) {
+          const ang = t * 2.1 + (w * Math.PI * 2) / wispCount;
+          const wx = cx + Math.cos(ang) * 48;
+          const wy = cy + Math.sin(ang) * 16;
+          ctx.save();
+          ctx.fillStyle = tierColor;
+          ctx.globalAlpha = 0.85;
+          ctx.beginPath();
+          ctx.arc(wx, wy, 3, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
 
       // Belly/Face visor
       ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
@@ -249,6 +368,26 @@ export const PetCanvas: React.FC<PetCanvasProps> = ({
         ctx.beginPath();
         ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
         ctx.fill();
+      }
+
+      // Update & draw level-up sparkles
+      for (let i = sparkles.length - 1; i >= 0; i--) {
+        const sp = sparkles[i];
+        sp.x += sp.vx;
+        sp.y += sp.vy;
+        sp.vy += 0.04;
+        sp.alpha -= 0.022;
+        if (sp.alpha <= 0) {
+          sparkles.splice(i, 1);
+          continue;
+        }
+        ctx.save();
+        ctx.globalAlpha = sp.alpha;
+        ctx.fillStyle = sp.color;
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, sp.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
 
       rafId = requestAnimationFrame(render);

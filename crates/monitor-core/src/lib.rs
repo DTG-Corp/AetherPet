@@ -211,5 +211,8 @@ mod tests {
         let summary = storage.cost_by_process().await.unwrap();
         assert_eq!(summary.len(), 1);
         assert_eq!(summary[0].request_count, 1);
+
+        let total = storage.total_tokens().await.unwrap();
+        assert_eq!(total, 30);
     }
 }

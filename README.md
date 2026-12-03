@@ -92,3 +92,9 @@ cargo run --bin monitor-daemon -- disable-system-proxy
 - **Selective Interception:** Only domains listed in `TARGET_LLM_DOMAINS` are intercepted; banking, browser, and general web traffic bypasses the proxy untouched.
 - **Local-Only Storage:** All captured metadata and SQLite WAL records (`~/.aetherpet/aetherpet.db`) remain strictly local on your machine (`127.0.0.1:7878`).
 - **Clean Exit:** Exiting `AetherPet.app` automatically disables the macOS System HTTPS Proxy so normal network traffic is unaffected.
+
+---
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).

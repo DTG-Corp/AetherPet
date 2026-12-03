@@ -75,6 +75,7 @@ struct AppState {
     event_tx: broadcast::Sender<PetEvent>,
     collector_mode: String,
     ca_paths: CaBundlePaths,
+    initial_lifetime_tokens: u64,
 }
 
 #[derive(serde::Deserialize)]
@@ -109,6 +110,7 @@ struct StatusResponse {
     session_cost_usd: f64,
     session_prompt_tokens: u64,
     session_completion_tokens: u64,
+    lifetime_tokens: u64,
     ca_env_snippet: String,
 }
 
@@ -170,6 +172,7 @@ async fn main() -> Result<()> {
             .join("aetherpet.db")
     });
     let storage = StorageHandle::open(&db_path).await?;
+    let initial_lifetime_tokens = storage.total_tokens().await.unwrap_or(0);
     let (event_tx, _) = broadcast::channel::<PetEvent>(512);
     let engine = MonitorEngine::new(
         EngineConfig {
@@ -186,6 +189,7 @@ async fn main() -> Result<()> {
         event_tx: event_tx.clone(),
         collector_mode: collector_mode.clone(),
         ca_paths: ca_paths.clone(),
+        initial_lifetime_tokens,
     });
 
     let (chunk_tx, mut chunk_rx) = mpsc::channel::<RawTlsChunk>(2048);
@@ -310,6 +314,9 @@ async fn cors_middleware(req: Request<axum::body::Body>, next: Next) -> Response
 
 async fn get_status(State(state): State<Arc<AppState>>) -> Json<StatusResponse> {
     let eng = state.engine.lock().await;
+    let lifetime_tokens = state.initial_lifetime_tokens
+        + eng.session_prompt_tokens()
+        + eng.session_completion_tokens();
     Json(StatusResponse {
         paused: eng.is_paused(),
         collector_mode: state.collector_mode.clone(),
@@ -317,6 +324,7 @@ async fn get_status(State(state): State<Arc<AppState>>) -> Json<StatusResponse> 
         session_cost_usd: eng.session_cost_usd(),
         session_prompt_tokens: eng.session_prompt_tokens(),
         session_completion_tokens: eng.session_completion_tokens(),
+        lifetime_tokens,
         ca_env_snippet: env_export_snippet(&state.ca_paths.cert_pem),
     })
 }

@@ -6,6 +6,7 @@ import {
   ProcessCostSummary,
   ProviderCostSummary,
 } from "../types";
+import { formatXp, PetLevelStatus } from "../petLevel";
 
 interface DashboardProps {
   calls: LlmCallRecord[];
@@ -18,6 +19,7 @@ interface DashboardProps {
   collectorMode: string;
   sessionCostUsd: number;
   sessionTokens: number;
+  petLevel: PetLevelStatus;
   connected: boolean;
   onTogglePause: () => void;
   onCleanupCa: () => void;
@@ -39,6 +41,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   collectorMode,
   sessionCostUsd,
   sessionTokens,
+  petLevel,
   connected,
   onTogglePause,
   onCleanupCa,
@@ -139,6 +142,53 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <Power size={14} />
             </button>
           )}
+        </div>
+      </div>
+
+      {/* Pet Level & XP Banner */}
+      <div className="pet-level-banner">
+        <div className="pet-level-left">
+          <span
+            className="pet-level-badge"
+            style={{
+              borderColor: petLevel.accentColor,
+              color: petLevel.accentColor,
+            }}
+          >
+            Lv.{petLevel.level}
+          </span>
+          <div>
+            <div className="pet-level-title">{petLevel.title}</div>
+            <div className="pet-level-xp-text" title={`${petLevel.totalXp.toLocaleString()} tok`}>
+              Tổng XP: {formatXp(petLevel.totalXp)} tok
+              {!petLevel.isMaxLevel && petLevel.nextTitle
+                ? ` · Tiếp theo: Lv.${petLevel.level + 1} (${petLevel.nextTitle})`
+                : " · Cấp tối đa!"}
+            </div>
+          </div>
+        </div>
+        <div className="pet-level-right">
+          <div className="pet-level-progress-meta">
+            <span>
+              {petLevel.isMaxLevel
+                ? "MAX LEVEL"
+                : `${formatXp(petLevel.xpInLevel)} / ${formatXp(petLevel.xpNeededForNext ?? 0)} XP`}
+            </span>
+            <span>
+              {petLevel.isMaxLevel
+                ? "100%"
+                : `Còn ${formatXp(petLevel.xpRemaining)} tok`}
+            </span>
+          </div>
+          <div className="pet-level-bar-track">
+            <div
+              className="pet-level-bar-fill"
+              style={{
+                width: `${Math.max(2, petLevel.progress)}%`,
+                background: `linear-gradient(90deg, #8b5cf6, ${petLevel.accentColor})`,
+              }}
+            />
+          </div>
         </div>
       </div>
 

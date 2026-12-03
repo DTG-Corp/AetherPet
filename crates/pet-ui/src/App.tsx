@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { PetCanvas } from "./components/PetCanvas";
 import { Dashboard } from "./components/Dashboard";
+import { computePetLevel } from "./petLevel";
 import {
   formatProviderName,
   LlmCallRecord,
@@ -55,10 +56,48 @@ export const App: React.FC = () => {
   const [monthStats, setMonthStats] = useState<PeriodCostSummary[]>([]);
   const [sessionCostUsd, setSessionCostUsd] = useState(0);
   const [sessionTokens, setSessionTokens] = useState(0);
+  const [lifetimeTokens, setLifetimeTokens] = useState<number>(() => {
+    try {
+      const saved = localStorage.getItem("aetherpet_xp_v1");
+      const n = saved ? Number(saved) : 0;
+      return Number.isFinite(n) && n > 0 ? n : 0;
+    } catch {
+      return 0;
+    }
+  });
+  const [justLeveledUp, setJustLeveledUp] = useState(false);
+
+  const petLevel = computePetLevel(lifetimeTokens);
+  const prevLevelRef = useRef<number>(petLevel.level);
+  const hasSyncedDaemonRef = useRef<boolean>(false);
+  const levelUpTimerRef = useRef<number | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const lastActivityRef = useRef<number>(Date.now());
   const idleTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("aetherpet_xp_v1", String(lifetimeTokens));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [lifetimeTokens]);
+
+  useEffect(() => {
+    if (petLevel.level > prevLevelRef.current) {
+      setJustLeveledUp(true);
+      setPetState("CELEBRATE");
+      setBubbleText(`LEVEL UP! Lv.${petLevel.level} · ${petLevel.title}`);
+      if (levelUpTimerRef.current) window.clearTimeout(levelUpTimerRef.current);
+      levelUpTimerRef.current = window.setTimeout(() => {
+        setJustLeveledUp(false);
+        setPetState("IDLE");
+        setBubbleText(null);
+      }, 4200);
+    }
+    prevLevelRef.current = petLevel.level;
+  }, [petLevel.level, petLevel.title]);
 
   const refreshHistory = useCallback(async () => {
     try {
@@ -89,6 +128,13 @@ export const App: React.FC = () => {
         setSessionTokens(
           (st.session_prompt_tokens ?? 0) + (st.session_completion_tokens ?? 0)
         );
+        if (typeof st.lifetime_tokens === "number") {
+          if (!hasSyncedDaemonRef.current) {
+            hasSyncedDaemonRef.current = true;
+            prevLevelRef.current = computePetLevel(st.lifetime_tokens).level;
+          }
+          setLifetimeTokens(st.lifetime_tokens);
+        }
         setPaused(Boolean(st.paused));
         setCollectorMode(st.collector_mode ?? "mitm");
       }
@@ -130,6 +176,7 @@ export const App: React.FC = () => {
           setBubbleText(`+${totalTok.toLocaleString()} tok | $${evt.cost_usd.toFixed(4)}`);
           setSessionCostUsd((prev) => prev + evt.cost_usd);
           setSessionTokens((prev) => prev + totalTok);
+          setLifetimeTokens((prev) => prev + totalTok);
           idleTimerRef.current = window.setTimeout(() => {
             setPetState("IDLE");
             setActiveBadge(null);
@@ -303,9 +350,11 @@ export const App: React.FC = () => {
       status_code: 200,
       created_at_ms: Date.now(),
     };
+    const addedTok = rec.prompt_tokens + rec.completion_tokens;
     setCalls((prev) => [rec, ...prev].slice(0, 100));
     setSessionCostUsd((prev) => prev + rec.cost_usd);
-    setSessionTokens((prev) => prev + rec.prompt_tokens + rec.completion_tokens);
+    setSessionTokens((prev) => prev + addedTok);
+    setLifetimeTokens((prev) => prev + addedTok);
   };
 
   if (dashboardMode) {
@@ -321,6 +370,7 @@ export const App: React.FC = () => {
         collectorMode={collectorMode}
         sessionCostUsd={sessionCostUsd}
         sessionTokens={sessionTokens}
+        petLevel={petLevel}
         connected={connected}
         onTogglePause={() =>
           sendCommand({ command: paused ? "resume" : "pause" })
@@ -357,7 +407,38 @@ export const App: React.FC = () => {
             tps={tps}
             isSleeping={isSleeping}
             paused={paused}
+            level={petLevel.level}
+            accentColor={petLevel.accentColor}
+            justLeveledUp={justLeveledUp}
           />
+        </div>
+
+        <div
+          className="pet-xp-strip"
+          title={
+            petLevel.isMaxLevel
+              ? `Lv.${petLevel.level} ${petLevel.title} · ${petLevel.totalXp.toLocaleString()} XP (MAX)`
+              : `Lv.${petLevel.level} ${petLevel.title} · ${petLevel.xpInLevel.toLocaleString()} / ${petLevel.xpNeededForNext?.toLocaleString()} XP`
+          }
+        >
+          <span
+            className="pet-lv-tag"
+            style={{ color: petLevel.accentColor }}
+          >
+            Lv.{petLevel.level}
+          </span>
+          <div className="pet-xp-track">
+            <div
+              className="pet-xp-fill"
+              style={{
+                width: `${Math.max(4, petLevel.progress)}%`,
+                background: petLevel.accentColor,
+              }}
+            />
+          </div>
+          <span className="pet-xp-pct">
+            {petLevel.isMaxLevel ? "MAX" : `${Math.floor(petLevel.progress)}%`}
+          </span>
         </div>
 
         <div className="pet-pills">

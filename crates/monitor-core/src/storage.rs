@@ -206,6 +206,16 @@ impl StorageHandle {
             .collect())
     }
 
+    /// Returns the cumulative total tokens (prompt + completion) across all persisted calls.
+    pub async fn total_tokens(&self) -> Result<u64> {
+        let row = sqlx::query(
+            "SELECT COALESCE(SUM(prompt_tokens + completion_tokens), 0) AS total_tokens FROM llm_calls",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(row.get::<i64, _>("total_tokens") as u64)
+    }
+
     /// Aggregates request count, tokens, and USD cost by time period (`day`, `week`, `month`).
     pub async fn cost_by_period(&self, granularity: &str) -> Result<Vec<PeriodCostSummary>> {
         let fmt = match granularity {
