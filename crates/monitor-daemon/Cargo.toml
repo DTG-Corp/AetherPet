@@ -1,0 +1,20 @@
+[package]
+name = "monitor-daemon"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+monitor-common = { path = "../monitor-common" }
+monitor-core = { path = "../monitor-core" }
+collector-mitm = { path = "../collector-mitm" }
+collector-linux-ebpf = { path = "../collector-linux-ebpf" }
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+axum = { version = "0.7", features = ["ws"] }
+clap = { version = "4.5", features = ["derive"] }
+futures.workspace = true
+dirs = "5.0"

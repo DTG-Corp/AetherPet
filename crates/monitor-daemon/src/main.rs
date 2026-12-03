@@ -1,0 +1,525 @@
+//! AetherPet background daemon: runs OS collector, streams events to `MonitorEngine`,
+//! persists to SQLite, and serves real-time WebSocket + REST API to `pet-ui`.
+
+mod antigravity_watcher;
+mod cursor_hook;
+
+use anyhow::Result;
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Query, State};
+use axum::http::{header, Method, Request, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use clap::{Parser, Subcommand};
+use collector_mitm::{
+    ensure_local_root_ca, env_export_snippet, install_ca_to_trust_store, redirector,
+    run_mitm_proxy, uninstall_ca, CaBundlePaths,
+};
+use futures::{SinkExt, StreamExt};
+use monitor_common::{DaemonCommand, Direction, PetEvent, RawTlsChunk};
+use monitor_core::{EngineConfig, MonitorEngine, StorageHandle};
+use serde::Serialize;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::Arc;
+use tokio::sync::{broadcast, mpsc, Mutex};
+use tracing::{error, info};
+
+#[derive(Parser, Debug)]
+#[command(name = "aetherpet-daemon", about = "AetherPet zero-config LLM observability daemon")]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Commands>,
+
+    #[arg(long, default_value = "auto")]
+    mode: String,
+
+    #[arg(long, default_value = "127.0.0.1:8443")]
+    proxy_addr: SocketAddr,
+
+    #[arg(long, default_value = "127.0.0.1:7878")]
+    ws_addr: SocketAddr,
+
+    #[arg(long)]
+    db_path: Option<PathBuf>,
+
+    #[arg(long, default_value_t = 5.0)]
+    budget: f64,
+
+    /// Automatically install Root CA (if missing) and toggle macOS System HTTPS Proxy on start/exit.
+    #[arg(long, default_value_t = false)]
+    auto_setup: bool,
+}
+
+#[derive(Subcommand, Debug)]
+enum Commands {
+    /// Run the background observability daemon (default).
+    Run,
+    /// Generate and install the unique local Root CA into the OS trust store.
+    InstallCa,
+    /// Remove the local Root CA from the OS trust store and disk.
+    UninstallCa,
+    /// Enable macOS System HTTPS Proxy (127.0.0.1:8443) on active interfaces.
+    EnableSystemProxy,
+    /// Disable macOS System HTTPS Proxy on active interfaces.
+    DisableSystemProxy,
+    /// Run daemon with simulated LLM traffic for UI testing.
+    Simulate,
+}
+
+struct AppState {
+    engine: Arc<Mutex<MonitorEngine>>,
+    storage: StorageHandle,
+    event_tx: broadcast::Sender<PetEvent>,
+    collector_mode: String,
+    ca_paths: CaBundlePaths,
+}
+
+#[derive(serde::Deserialize)]
+struct PeriodQuery {
+    #[serde(default = "default_granularity")]
+    granularity: String,
+}
+
+#[derive(serde::Deserialize)]
+struct IngestPayload {
+    process_name: String,
+    provider: String,
+    model: String,
+    #[serde(default)]
+    prompt_preview: String,
+    #[serde(default)]
+    response_preview: String,
+    #[serde(default)]
+    prompt_tokens: u32,
+    #[serde(default)]
+    completion_tokens: u32,
+}
+
+fn default_granularity() -> String {
+    "day".to_string()
+}
+#[derive(Serialize)]
+struct StatusResponse {
+    paused: bool,
+    collector_mode: String,
+    active_connections: usize,
+    session_cost_usd: f64,
+    session_prompt_tokens: u64,
+    session_completion_tokens: u64,
+    ca_env_snippet: String,
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "info,hyper=warn,rustls=warn".into()),
+        )
+        .init();
+
+    let cli = Cli::parse();
+    let ca_paths = CaBundlePaths::new(CaBundlePaths::default_dir());
+
+    match cli.command {
+        Some(Commands::InstallCa) => {
+            ensure_local_root_ca(&ca_paths)?;
+            install_ca_to_trust_store(&ca_paths.cert_pem)?;
+            println!("Local Root CA installed successfully.");
+            println!("\nFor Python / Node.js agents, export:\n{}", env_export_snippet(&ca_paths.cert_pem));
+            return Ok(());
+        }
+        Some(Commands::UninstallCa) => {
+            uninstall_ca(&ca_paths)?;
+            println!("Local Root CA removed cleanly.");
+            return Ok(());
+        }
+        Some(Commands::EnableSystemProxy) => {
+            let svcs = redirector::set_macos_system_proxy(true, cli.proxy_addr.port())?;
+            println!("Enabled System HTTPS Proxy ({}) on: {}", cli.proxy_addr, svcs.join(", "));
+            return Ok(());
+        }
+        Some(Commands::DisableSystemProxy) => {
+            let svcs = redirector::set_macos_system_proxy(false, cli.proxy_addr.port())?;
+            println!("Disabled System HTTPS Proxy on: {}", svcs.join(", "));
+            return Ok(());
+        }
+        _ => {}
+    }
+
+    let simulate_mode = matches!(cli.command, Some(Commands::Simulate)) || cli.mode == "sim";
+    let collector_mode = if simulate_mode {
+        "simulate".to_string()
+    } else if cli.mode == "auto" {
+        if cfg!(target_os = "linux") {
+            "ebpf".to_string()
+        } else {
+            "mitm".to_string()
+        }
+    } else {
+        cli.mode.clone()
+    };
+
+    let db_path = cli.db_path.unwrap_or_else(|| {
+        dirs::home_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join(".aetherpet")
+            .join("aetherpet.db")
+    });
+    let storage = StorageHandle::open(&db_path).await?;
+    let (event_tx, _) = broadcast::channel::<PetEvent>(512);
+    let engine = MonitorEngine::new(
+        EngineConfig {
+            max_session_cost_usd: cli.budget,
+            loop_threshold_per_min: 10,
+        },
+        event_tx.clone(),
+        Some(storage.clone()),
+    );
+
+    let state = Arc::new(AppState {
+        engine: Arc::new(Mutex::new(engine)),
+        storage,
+        event_tx: event_tx.clone(),
+        collector_mode: collector_mode.clone(),
+        ca_paths: ca_paths.clone(),
+    });
+
+    let (chunk_tx, mut chunk_rx) = mpsc::channel::<RawTlsChunk>(2048);
+
+    // Core engine ingestion loop
+    let engine_state = state.clone();
+    tokio::spawn(async move {
+        while let Some(chunk) = chunk_rx.recv().await {
+            let mut eng = engine_state.engine.lock().await;
+            eng.process_chunk(chunk);
+        }
+    });
+
+    // Antigravity CLI transcript watcher (captures exact input/output tokens from `agy`)
+    if collector_mode != "simulate" {
+        antigravity_watcher::spawn_antigravity_watcher(state.engine.clone());
+    }
+
+    // Launch selected collector
+    match collector_mode.as_str() {
+        "simulate" => {
+            let sim_tx = chunk_tx.clone();
+            tokio::spawn(async move {
+                run_simulator(sim_tx).await;
+            });
+        }
+        "ebpf" => {
+            let ebpf_tx = chunk_tx.clone();
+            tokio::spawn(async move {
+                if let Err(err) = collector_linux_ebpf::run_ebpf_collector(ebpf_tx).await {
+                    error!(error = %err, "eBPF collector exited");
+                }
+            });
+        }
+        _ => {
+            if cli.auto_setup {
+                if let Err(err) = ensure_local_root_ca(&ca_paths) {
+                    error!(error = %err, "auto-setup failed generating CA");
+                } else if !collector_mitm::ca::is_ca_installed() {
+                    if let Err(err) = install_ca_to_trust_store(&ca_paths.cert_pem) {
+                        error!(error = %err, "auto-setup failed installing CA");
+                    }
+                }
+                match redirector::set_macos_system_proxy(true, cli.proxy_addr.port()) {
+                    Ok(svcs) => info!(services = ?svcs, "Auto-enabled macOS System HTTPS Proxy"),
+                    Err(err) => error!(error = %err, "auto-setup failed enabling system proxy"),
+                }
+                if let Err(err) = cursor_hook::ensure_cursor_hook_installed() {
+                    error!(error = %err, "auto-setup failed installing Cursor hook");
+                }
+            }
+            let mitm_tx = chunk_tx.clone();
+            let proxy_addr = cli.proxy_addr;
+            let ca = ca_paths.clone();
+            tokio::spawn(async move {
+                if let Err(err) = run_mitm_proxy(proxy_addr, &ca, mitm_tx).await {
+                    error!(error = %err, "MITM proxy exited");
+                }
+            });
+        }
+    }
+
+    let app = Router::new()
+        .route("/ws", get(ws_handler))
+        .route("/api/status", get(get_status))
+        .route("/api/calls", get(get_calls))
+        .route("/api/stats/processes", get(get_process_stats))
+        .route("/api/stats/providers", get(get_provider_stats))
+        .route("/api/stats/periods", get(get_period_stats))
+        .route("/api/command", post(post_command))
+        .route("/api/ingest", post(post_ingest))
+        .layer(middleware::from_fn(cors_middleware))
+        .with_state(state);
+
+    let listener = tokio::net::TcpListener::bind(cli.ws_addr).await?;
+    info!(addr = %cli.ws_addr, mode = %collector_mode, "AetherPet IPC/WebSocket server listening");
+
+    let auto_setup = cli.auto_setup;
+    let proxy_port = cli.proxy_addr.port();
+    let is_mitm = collector_mode == "mitm";
+
+    axum::serve(listener, app)
+        .with_graceful_shutdown(async move {
+            let _ = tokio::signal::ctrl_c().await;
+            if auto_setup && is_mitm {
+                info!("Shutting down: disabling macOS System HTTPS Proxy");
+                let _ = redirector::set_macos_system_proxy(false, proxy_port);
+            }
+        })
+        .await?;
+    Ok(())
+}
+
+async fn cors_middleware(req: Request<axum::body::Body>, next: Next) -> Response {
+    if req.method() == Method::OPTIONS {
+        return (
+            StatusCode::NO_CONTENT,
+            [
+                (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
+                (header::ACCESS_CONTROL_ALLOW_METHODS, "GET, POST, OPTIONS"),
+                (header::ACCESS_CONTROL_ALLOW_HEADERS, "Content-Type"),
+            ],
+        )
+            .into_response();
+    }
+    let mut res = next.run(req).await;
+    let headers = res.headers_mut();
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_ORIGIN,
+        header::HeaderValue::from_static("*"),
+    );
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_METHODS,
+        header::HeaderValue::from_static("GET, POST, OPTIONS"),
+    );
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_HEADERS,
+        header::HeaderValue::from_static("Content-Type"),
+    );
+    res
+}
+
+async fn get_status(State(state): State<Arc<AppState>>) -> Json<StatusResponse> {
+    let eng = state.engine.lock().await;
+    Json(StatusResponse {
+        paused: eng.is_paused(),
+        collector_mode: state.collector_mode.clone(),
+        active_connections: eng.active_connection_count(),
+        session_cost_usd: eng.session_cost_usd(),
+        session_prompt_tokens: eng.session_prompt_tokens(),
+        session_completion_tokens: eng.session_completion_tokens(),
+        ca_env_snippet: env_export_snippet(&state.ca_paths.cert_pem),
+    })
+}
+
+async fn get_calls(State(state): State<Arc<AppState>>) -> Json<Vec<monitor_common::LlmCallRecord>> {
+    let calls = state.storage.recent_calls(100).await.unwrap_or_default();
+    Json(calls)
+}
+
+async fn get_process_stats(
+    State(state): State<Arc<AppState>>,
+) -> Json<Vec<monitor_common::ProcessCostSummary>> {
+    let stats = state.storage.cost_by_process().await.unwrap_or_default();
+    Json(stats)
+}
+
+async fn get_provider_stats(
+    State(state): State<Arc<AppState>>,
+) -> Json<Vec<monitor_common::ProviderCostSummary>> {
+    let stats = state.storage.cost_by_provider().await.unwrap_or_default();
+    Json(stats)
+}
+
+async fn get_period_stats(
+    State(state): State<Arc<AppState>>,
+    Query(q): Query<PeriodQuery>,
+) -> Json<Vec<monitor_common::PeriodCostSummary>> {
+    let stats = state
+        .storage
+        .cost_by_period(&q.granularity)
+        .await
+        .unwrap_or_default();
+    Json(stats)
+}
+
+async fn post_command(
+    State(state): State<Arc<AppState>>,
+    Json(cmd): Json<DaemonCommand>,
+) -> Json<StatusResponse> {
+    apply_command(&state, cmd).await;
+    get_status(State(state)).await
+}
+
+async fn post_ingest(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<IngestPayload>,
+) -> StatusCode {
+    let mut eng = state.engine.lock().await;
+    eng.record_external_call(
+        payload.process_name,
+        monitor_common::LlmProvider::Unknown(payload.provider),
+        payload.model,
+        payload.prompt_preview,
+        payload.response_preview,
+        payload.prompt_tokens,
+        payload.completion_tokens,
+    );
+    StatusCode::ACCEPTED
+}
+
+async fn apply_command(state: &Arc<AppState>, cmd: DaemonCommand) {
+    let mut eng = state.engine.lock().await;
+    match cmd {
+        DaemonCommand::Pause => eng.set_paused(true),
+        DaemonCommand::Resume => eng.set_paused(false),
+        DaemonCommand::SetBudget { max_session_usd } => eng.set_budget(max_session_usd),
+        DaemonCommand::CleanupCa => {
+            if let Err(err) = uninstall_ca(&state.ca_paths) {
+                error!(error = %err, "failed to clean up CA");
+            }
+        }
+    }
+    let _ = state.event_tx.send(PetEvent::StatusChanged {
+        paused: eng.is_paused(),
+        collector_mode: state.collector_mode.clone(),
+        active_connections: eng.active_connection_count(),
+    });
+}
+
+async fn ws_handler(
+    ws: WebSocketUpgrade,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    ws.on_upgrade(move |socket| handle_ws_client(socket, state))
+}
+
+async fn handle_ws_client(socket: WebSocket, state: Arc<AppState>) {
+    let (mut sender, mut receiver) = socket.split();
+    let mut rx = state.event_tx.subscribe();
+
+    // Send initial status snapshot
+    {
+        let eng = state.engine.lock().await;
+        let init = PetEvent::StatusChanged {
+            paused: eng.is_paused(),
+            collector_mode: state.collector_mode.clone(),
+            active_connections: eng.active_connection_count(),
+        };
+        if let Ok(txt) = serde_json::to_string(&init) {
+            let _ = sender.send(Message::Text(txt)).await;
+        }
+    }
+
+    let send_task = tokio::spawn(async move {
+        while let Ok(evt) = rx.recv().await {
+            if let Ok(txt) = serde_json::to_string(&evt) {
+                if sender.send(Message::Text(txt)).await.is_err() {
+                    break;
+                }
+            }
+        }
+    });
+
+    let cmd_state = state.clone();
+    let recv_task = tokio::spawn(async move {
+        while let Some(Ok(Message::Text(txt))) = receiver.next().await {
+            if let Ok(cmd) = serde_json::from_str::<DaemonCommand>(&txt) {
+                apply_command(&cmd_state, cmd).await;
+            }
+        }
+    });
+
+    tokio::select! {
+        _ = send_task => {},
+        _ = recv_task => {},
+    }
+}
+
+async fn run_simulator(tx: mpsc::Sender<RawTlsChunk>) {
+    let mut seq = 1u64;
+    loop {
+        tokio::time::sleep(std::time::Duration::from_secs(6)).await;
+        let conn_id = RawTlsChunk::make_connection_id(8800, seq);
+        seq += 1;
+
+        let now = || {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos() as u64)
+                .unwrap_or(0)
+        };
+
+        let req = concat!(
+            "POST /v1/chat/completions HTTP/1.1\r\n",
+            "Host: api.openai.com\r\n",
+            "Content-Type: application/json\r\n\r\n",
+            r#"{"model":"gpt-4o-mini","stream":true,"messages":[{"role":"user","content":"Summarize system telemetry"}]}"#
+        );
+        let _ = tx
+            .send(RawTlsChunk {
+                pid: 8800,
+                process_name: "aider-agent".into(),
+                container_name: None,
+                connection_id: conn_id,
+                direction: Direction::OutboundRequest,
+                timestamp_ns: now(),
+                payload: req.as_bytes().to_vec(),
+            })
+            .await;
+
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n";
+        let _ = tx
+            .send(RawTlsChunk {
+                pid: 8800,
+                process_name: "aider-agent".into(),
+                container_name: None,
+                connection_id: conn_id,
+                direction: Direction::InboundResponse,
+                timestamp_ns: now(),
+                payload: head.as_bytes().to_vec(),
+            })
+            .await;
+
+        for token in ["System ", "telemetry ", "looks ", "healthy ", "at 60fps."] {
+            tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+            let line = format!(
+                "data: {{\"model\":\"gpt-4o-mini\",\"choices\":[{{\"delta\":{{\"content\":\"{token}\"}}}}]}}\n\n"
+            );
+            let _ = tx
+                .send(RawTlsChunk {
+                    pid: 8800,
+                    process_name: "aider-agent".into(),
+                    container_name: None,
+                    connection_id: conn_id,
+                    direction: Direction::InboundResponse,
+                    timestamp_ns: now(),
+                    payload: line.into_bytes(),
+                })
+                .await;
+        }
+
+        let done = "data: {\"model\":\"gpt-4o-mini\",\"choices\":[],\"usage\":{\"prompt_tokens\":24,\"completion_tokens\":5}}\n\ndata: [DONE]\n\n";
+        let _ = tx
+            .send(RawTlsChunk {
+                pid: 8800,
+                process_name: "aider-agent".into(),
+                container_name: None,
+                connection_id: conn_id,
+                direction: Direction::InboundResponse,
+                timestamp_ns: now(),
+                payload: done.as_bytes().to_vec(),
+            })
+            .await;
+    }
+}

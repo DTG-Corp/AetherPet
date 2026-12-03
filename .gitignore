@@ -1,0 +1,29 @@
+# Rust & Cargo
+target/
+crates/pet-ui/src-tauri/target/
+crates/pet-ui/src-tauri/gen/
+**/*.rs.bk
+
+# Node / Vite / Tauri frontend
+node_modules/
+crates/pet-ui/node_modules/
+crates/pet-ui/dist/
+
+# Security & Local Runtime Data (NEVER commit CA keys, certs, or SQLite logs)
+.aetherpet/
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+.env
+.env.*
+
+# OS & Logs
+.DS_Store
+*.log

@@ -1,0 +1,15 @@
+[package]
+name = "collector-linux-ebpf"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+monitor-common = { path = "../monitor-common" }
+tokio.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+serde.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+aya = { version = "0.13", features = ["async_tokio"] }
+notify = "7.0"

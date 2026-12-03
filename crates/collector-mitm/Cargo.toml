@@ -1,0 +1,26 @@
+[package]
+name = "collector-mitm"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+monitor-common = { path = "../monitor-common" }
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+bytes.workspace = true
+hudsucker = { version = "0.24", default-features = false, features = ["rcgen-ca", "rustls-client"] }
+rcgen = "0.13"
+rustls = { version = "0.23", features = ["ring"] }
+http = "1.1"
+http-body-util = "0.1"
+hyper = "1.5"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libproc = "0.14"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.58", features = ["Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_System_Threading", "Win32_Foundation"] }

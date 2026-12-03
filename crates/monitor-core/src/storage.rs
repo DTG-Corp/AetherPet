@@ -1,0 +1,272 @@
+//! Async SQLite storage in WAL mode with a non-blocking `mpsc` background writer.
+
+use anyhow::Result;
+use monitor_common::{
+    LlmCallRecord, PeriodCostSummary, ProcessCostSummary, ProviderCostSummary,
+};
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
+use sqlx::{Row, SqlitePool};
+use std::path::Path;
+use std::str::FromStr;
+use tokio::sync::mpsc;
+use tracing::error;
+
+#[derive(Clone)]
+pub struct StorageHandle {
+    pool: SqlitePool,
+    writer_tx: mpsc::Sender<LlmCallRecord>,
+}
+
+impl StorageHandle {
+    /// Opens or creates the SQLite database at `db_path`, enables WAL mode, creates tables,
+    /// and spawns a background writer task.
+    pub async fn open(db_path: impl AsRef<Path>) -> Result<Self> {
+        if let Some(parent) = db_path.as_ref().parent() {
+            if !parent.as_os_str().is_empty() {
+                tokio::fs::create_dir_all(parent).await?;
+            }
+        }
+
+        let path_str = db_path.as_ref().to_string_lossy();
+        let opts = SqliteConnectOptions::from_str(&format!("sqlite://{path_str}"))?
+            .create_if_missing(true)
+            .journal_mode(SqliteJournalMode::Wal);
+
+        let pool = SqlitePoolOptions::new()
+            .max_connections(4)
+            .connect_with(opts)
+            .await?;
+
+        Self::init_schema(&pool).await?;
+        Ok(Self::spawn_with_pool(pool))
+    }
+
+    /// Creates an in-memory SQLite database (useful for tests).
+    pub async fn open_in_memory() -> Result<Self> {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await?;
+
+        Self::init_schema(&pool).await?;
+        Ok(Self::spawn_with_pool(pool))
+    }
+
+    async fn init_schema(pool: &SqlitePool) -> Result<()> {
+        sqlx::query(
+            r#"
+            CREATE TABLE IF NOT EXISTS llm_calls (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                connection_id INTEGER NOT NULL,
+                pid INTEGER NOT NULL,
+                process_name TEXT NOT NULL,
+                container_name TEXT,
+                provider TEXT NOT NULL,
+                model TEXT NOT NULL,
+                prompt_preview TEXT NOT NULL,
+                response_preview TEXT NOT NULL,
+                prompt_tokens INTEGER NOT NULL,
+                completion_tokens INTEGER NOT NULL,
+                cost_usd REAL NOT NULL,
+                ttft_ms INTEGER NOT NULL,
+                total_ms INTEGER NOT NULL,
+                status_code INTEGER NOT NULL,
+                created_at_ms INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_llm_calls_created_at ON llm_calls(created_at_ms DESC);
+            CREATE INDEX IF NOT EXISTS idx_llm_calls_process ON llm_calls(process_name);
+            "#,
+        )
+        .execute(pool)
+        .await?;
+        Ok(())
+    }
+
+    fn spawn_with_pool(pool: SqlitePool) -> Self {
+        let (writer_tx, mut writer_rx) = mpsc::channel::<LlmCallRecord>(1024);
+        let bg_pool = pool.clone();
+
+        tokio::spawn(async move {
+            while let Some(rec) = writer_rx.recv().await {
+                if let Err(err) = insert_record(&bg_pool, &rec).await {
+                    error!(error = %err, "failed to persist LLM call record");
+                }
+            }
+        });
+
+        Self { pool, writer_tx }
+    }
+
+    /// Enqueues a completed call record for background persistence without blocking.
+    pub fn record_call_nonblocking(&self, record: LlmCallRecord) {
+        if let Err(err) = self.writer_tx.try_send(record) {
+            error!(error = %err, "dropping LLM call record: writer queue full or closed");
+        }
+    }
+
+    /// Inserts a record immediately (used in tests or synchronous flushes).
+    pub async fn insert_now(&self, record: &LlmCallRecord) -> Result<()> {
+        insert_record(&self.pool, record).await
+    }
+
+    /// Returns the most recent `limit` LLM calls, newest first.
+    pub async fn recent_calls(&self, limit: i64) -> Result<Vec<LlmCallRecord>> {
+        let rows = sqlx::query(
+            r#"
+            SELECT id, connection_id, pid, process_name, container_name, provider, model,
+                   prompt_preview, response_preview, prompt_tokens, completion_tokens,
+                   cost_usd, ttft_ms, total_ms, status_code, created_at_ms
+            FROM llm_calls
+            ORDER BY created_at_ms DESC, id DESC
+            LIMIT ?
+            "#,
+        )
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(rows
+            .into_iter()
+            .map(|r| LlmCallRecord {
+                id: Some(r.get::<i64, _>("id")),
+                connection_id: r.get::<i64, _>("connection_id") as u64,
+                pid: r.get::<i64, _>("pid") as u32,
+                process_name: r.get("process_name"),
+                container_name: r.get("container_name"),
+                provider: r.get("provider"),
+                model: r.get("model"),
+                prompt_preview: r.get("prompt_preview"),
+                response_preview: r.get("response_preview"),
+                prompt_tokens: r.get::<i64, _>("prompt_tokens") as u32,
+                completion_tokens: r.get::<i64, _>("completion_tokens") as u32,
+                cost_usd: r.get("cost_usd"),
+                ttft_ms: r.get::<i64, _>("ttft_ms") as u64,
+                total_ms: r.get::<i64, _>("total_ms") as u64,
+                status_code: r.get::<i64, _>("status_code") as u16,
+                created_at_ms: r.get("created_at_ms"),
+            })
+            .collect())
+    }
+
+    /// Aggregates request count, tokens, and USD cost per process name.
+    pub async fn cost_by_process(&self) -> Result<Vec<ProcessCostSummary>> {
+        let rows = sqlx::query(
+            r#"
+            SELECT process_name,
+                   COUNT(*) AS request_count,
+                   COALESCE(SUM(prompt_tokens), 0) AS total_prompt_tokens,
+                   COALESCE(SUM(completion_tokens), 0) AS total_completion_tokens,
+                   COALESCE(SUM(cost_usd), 0.0) AS total_cost_usd
+            FROM llm_calls
+            GROUP BY process_name
+            ORDER BY total_cost_usd DESC
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(rows
+            .into_iter()
+            .map(|r| ProcessCostSummary {
+                process_name: r.get("process_name"),
+                request_count: r.get::<i64, _>("request_count") as u64,
+                total_prompt_tokens: r.get::<i64, _>("total_prompt_tokens") as u64,
+                total_completion_tokens: r.get::<i64, _>("total_completion_tokens") as u64,
+                total_cost_usd: r.get("total_cost_usd"),
+            })
+            .collect())
+    }
+
+    /// Aggregates request count, tokens, and USD cost per LLM provider.
+    pub async fn cost_by_provider(&self) -> Result<Vec<ProviderCostSummary>> {
+        let rows = sqlx::query(
+            r#"
+            SELECT provider,
+                   COUNT(*) AS request_count,
+                   COALESCE(SUM(prompt_tokens), 0) AS total_prompt_tokens,
+                   COALESCE(SUM(completion_tokens), 0) AS total_completion_tokens,
+                   COALESCE(SUM(cost_usd), 0.0) AS total_cost_usd
+            FROM llm_calls
+            GROUP BY provider
+            ORDER BY (total_prompt_tokens + total_completion_tokens) DESC
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(rows
+            .into_iter()
+            .map(|r| ProviderCostSummary {
+                provider: r.get("provider"),
+                request_count: r.get::<i64, _>("request_count") as u64,
+                total_prompt_tokens: r.get::<i64, _>("total_prompt_tokens") as u64,
+                total_completion_tokens: r.get::<i64, _>("total_completion_tokens") as u64,
+                total_cost_usd: r.get("total_cost_usd"),
+            })
+            .collect())
+    }
+
+    /// Aggregates request count, tokens, and USD cost by time period (`day`, `week`, `month`).
+    pub async fn cost_by_period(&self, granularity: &str) -> Result<Vec<PeriodCostSummary>> {
+        let fmt = match granularity {
+            "month" => "%Y-%m",
+            "week" => "%Y-W%W",
+            _ => "%Y-%m-%d",
+        };
+        let query = format!(
+            r#"
+            SELECT strftime('{fmt}', created_at_ms / 1000, 'unixepoch', 'localtime') AS period,
+                   COUNT(*) AS request_count,
+                   COALESCE(SUM(prompt_tokens), 0) AS total_prompt_tokens,
+                   COALESCE(SUM(completion_tokens), 0) AS total_completion_tokens,
+                   COALESCE(SUM(cost_usd), 0.0) AS total_cost_usd
+            FROM llm_calls
+            GROUP BY period
+            ORDER BY period DESC
+            LIMIT 30
+            "#
+        );
+        let rows = sqlx::query(&query).fetch_all(&self.pool).await?;
+
+        Ok(rows
+            .into_iter()
+            .map(|r| PeriodCostSummary {
+                period: r.get::<Option<String>, _>("period").unwrap_or_default(),
+                request_count: r.get::<i64, _>("request_count") as u64,
+                total_prompt_tokens: r.get::<i64, _>("total_prompt_tokens") as u64,
+                total_completion_tokens: r.get::<i64, _>("total_completion_tokens") as u64,
+                total_cost_usd: r.get("total_cost_usd"),
+            })
+            .collect())
+    }
+}
+
+async fn insert_record(pool: &SqlitePool, rec: &LlmCallRecord) -> Result<()> {
+    sqlx::query(
+        r#"
+        INSERT INTO llm_calls (
+            connection_id, pid, process_name, container_name, provider, model,
+            prompt_preview, response_preview, prompt_tokens, completion_tokens,
+            cost_usd, ttft_ms, total_ms, status_code, created_at_ms
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        "#,
+    )
+    .bind(rec.connection_id as i64)
+    .bind(rec.pid as i64)
+    .bind(&rec.process_name)
+    .bind(&rec.container_name)
+    .bind(&rec.provider)
+    .bind(&rec.model)
+    .bind(&rec.prompt_preview)
+    .bind(&rec.response_preview)
+    .bind(rec.prompt_tokens as i64)
+    .bind(rec.completion_tokens as i64)
+    .bind(rec.cost_usd)
+    .bind(rec.ttft_ms as i64)
+    .bind(rec.total_ms as i64)
+    .bind(rec.status_code as i64)
+    .bind(rec.created_at_ms)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
