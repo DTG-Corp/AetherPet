@@ -47,6 +47,7 @@ export const App: React.FC = () => {
   const [collectorMode, setCollectorMode] = useState("mitm");
   const [activeBadge, setActiveBadge] = useState<string | null>(null);
   const [bubbleText, setBubbleText] = useState<string | null>(null);
+  const [isHovered, setIsHovered] = useState(false);
 
   const [calls, setCalls] = useState<LlmCallRecord[]>([]);
   const [processStats, setProcessStats] = useState<ProcessCostSummary[]>([]);
@@ -383,12 +384,35 @@ export const App: React.FC = () => {
     );
   }
 
+  const handlePetMouseDown = async (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    if ((e.target as HTMLElement).closest("button")) return;
+    if (e.detail === 2) {
+      openDashboard();
+      return;
+    }
+    if (isTauri()) {
+      try {
+        const { getCurrentWindow } = await import("@tauri-apps/api/window");
+        await getCurrentWindow().startDragging();
+      } catch {
+        // Ignore outside Tauri
+      }
+    }
+  };
+
   return (
     <div className={`app-root ${!isTauri() ? "web-backdrop" : ""}`}>
       <div
-        className="pet-stage"
-        onMouseEnter={() => tauriInvoke("set_click_through", { ignore: false })}
-        onMouseLeave={() => tauriInvoke("set_click_through", { ignore: true })}
+        className={`pet-stage ${isHovered ? "hovered" : ""}`}
+        onMouseEnter={() => {
+          setIsHovered(true);
+          tauriInvoke("set_click_through", { ignore: false });
+        }}
+        onMouseLeave={() => {
+          setIsHovered(false);
+          tauriInvoke("set_click_through", { ignore: true });
+        }}
       >
         {bubbleText && (
           <div className={`speech-bubble ${petState.toLowerCase()}`}>
@@ -399,8 +423,8 @@ export const App: React.FC = () => {
         <div
           className="pet-hitbox"
           data-tauri-drag-region
-          onDoubleClick={openDashboard}
-          title="Double-click to open AetherPet Dashboard"
+          onMouseDown={handlePetMouseDown}
+          title="Drag to move · Double-click to open Dashboard"
         >
           <PetCanvas
             state={petState}
@@ -413,40 +437,42 @@ export const App: React.FC = () => {
           />
         </div>
 
-        <div
-          className="pet-xp-strip"
-          title={
-            petLevel.isMaxLevel
-              ? `Lv.${petLevel.level} ${petLevel.title} · ${petLevel.totalXp.toLocaleString()} XP (MAX)`
-              : `Lv.${petLevel.level} ${petLevel.title} · ${petLevel.xpInLevel.toLocaleString()} / ${petLevel.xpNeededForNext?.toLocaleString()} XP`
-          }
-        >
-          <span
-            className="pet-lv-tag"
-            style={{ color: petLevel.accentColor }}
+        <div className={`pet-hud ${isHovered ? "visible" : ""}`}>
+          <div
+            className="pet-xp-strip"
+            title={
+              petLevel.isMaxLevel
+                ? `Lv.${petLevel.level} ${petLevel.title} · ${petLevel.totalXp.toLocaleString()} XP (MAX)`
+                : `Lv.${petLevel.level} ${petLevel.title} · ${petLevel.xpInLevel.toLocaleString()} / ${petLevel.xpNeededForNext?.toLocaleString()} XP`
+            }
           >
-            Lv.{petLevel.level}
-          </span>
-          <div className="pet-xp-track">
-            <div
-              className="pet-xp-fill"
-              style={{
-                width: `${Math.max(4, petLevel.progress)}%`,
-                background: petLevel.accentColor,
-              }}
-            />
+            <span
+              className="pet-lv-tag"
+              style={{ color: petLevel.accentColor }}
+            >
+              Lv.{petLevel.level}
+            </span>
+            <div className="pet-xp-track">
+              <div
+                className="pet-xp-fill"
+                style={{
+                  width: `${Math.max(4, petLevel.progress)}%`,
+                  background: petLevel.accentColor,
+                }}
+              />
+            </div>
+            <span className="pet-xp-pct">
+              {petLevel.isMaxLevel ? "MAX" : `${Math.floor(petLevel.progress)}%`}
+            </span>
           </div>
-          <span className="pet-xp-pct">
-            {petLevel.isMaxLevel ? "MAX" : `${Math.floor(petLevel.progress)}%`}
-          </span>
-        </div>
 
-        <div className="pet-pills">
-          {activeBadge && <span className="pill provider">{activeBadge}</span>}
-          <button className="pill action" onClick={openDashboard}>
-            {paused ? "Paused" : connected ? "Live" : "Demo"} ·{" "}
-            {sessionTokens.toLocaleString()} tok · ${sessionCostUsd.toFixed(3)}
-          </button>
+          <div className="pet-pills">
+            {activeBadge && <span className="pill provider">{activeBadge}</span>}
+            <button className="pill action" onClick={openDashboard}>
+              {paused ? "Paused" : connected ? "Live" : "Demo"} ·{" "}
+              {sessionTokens.toLocaleString()} tok · ${sessionCostUsd.toFixed(3)}
+            </button>
+          </div>
         </div>
       </div>
     </div>

@@ -68,6 +68,22 @@ body,
   border-color: #34d399;
 }
 
+.pet-hud {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(4px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.pet-hud.visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+
 .pet-xp-strip {
   display: flex;
   align-items: center;
