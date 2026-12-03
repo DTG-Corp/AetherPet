@@ -3,10 +3,14 @@ import { Pause, Play, Power, RefreshCw, ShieldOff, Sparkles } from "lucide-react
 import {
   LlmCallRecord,
   PeriodCostSummary,
+  PetAnimationState,
   ProcessCostSummary,
   ProviderCostSummary,
 } from "../types";
 import { formatXp, PetLevelStatus } from "../petLevel";
+import { PET_SKINS } from "../skins/registry";
+import { PetSkinId } from "../skins/types";
+import { PetCanvas } from "./PetCanvas";
 
 interface DashboardProps {
   calls: LlmCallRecord[];
@@ -20,6 +24,8 @@ interface DashboardProps {
   sessionCostUsd: number;
   sessionTokens: number;
   petLevel: PetLevelStatus;
+  skinId: PetSkinId;
+  onChangeSkin: (skinId: PetSkinId) => void;
   connected: boolean;
   onTogglePause: () => void;
   onCleanupCa: () => void;
@@ -42,6 +48,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
   sessionCostUsd,
   sessionTokens,
   petLevel,
+  skinId,
+  onChangeSkin,
   connected,
   onTogglePause,
   onCleanupCa,
@@ -53,6 +61,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [granularity, setGranularity] = useState<Granularity>("day");
   const [agentFilter, setAgentFilter] = useState<string>("ALL");
   const [providerFilter, setProviderFilter] = useState<string>("ALL");
+  const [previewState, setPreviewState] = useState<PetAnimationState>("IDLE");
 
   const todaySummary = dayStats[0];
   const weekSummary = weekStats[0];
@@ -189,6 +198,69 @@ export const Dashboard: React.FC<DashboardProps> = ({
               }}
             />
           </div>
+        </div>
+      </div>
+
+      {/* Pet Appearance / Skin Picker */}
+      <div className="skin-picker-section">
+        <div className="skin-picker-header">
+          <div>
+            <div className="skin-picker-title">Ngoại hình Pet</div>
+            <div className="skin-picker-sub">
+              Chọn nhân vật hiển thị trên desktop · đồng bộ tức thì
+            </div>
+          </div>
+          <div className="seg-group">
+            {(
+              [
+                { id: "IDLE", label: "Idle" },
+                { id: "EATING_TOKENS", label: "Eating" },
+                { id: "CELEBRATE", label: "Happy" },
+                { id: "PANIC", label: "Panic" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                className={`seg-btn ${previewState === opt.id ? "active" : ""}`}
+                onClick={() => setPreviewState(opt.id)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="skin-grid">
+          {PET_SKINS.map((skin) => {
+            const active = skin.id === skinId;
+            return (
+              <button
+                key={skin.id}
+                type="button"
+                className={`skin-card ${active ? "active" : ""}`}
+                onClick={() => onChangeSkin(skin.id)}
+              >
+                <div className="skin-preview-box">
+                  <PetCanvas
+                    state={previewState}
+                    tps={previewState === "EATING_TOKENS" ? 65 : 0}
+                    isSleeping={false}
+                    paused={paused}
+                    level={petLevel.level}
+                    accentColor={petLevel.accentColor}
+                    skinId={skin.id}
+                    size={88}
+                  />
+                </div>
+                <div className="skin-info">
+                  <div className="skin-name-row">
+                    <span className="skin-name">{skin.name}</span>
+                    <span className="skin-badge">{skin.badge}</span>
+                  </div>
+                  <div className="skin-desc">{skin.subtitle}</div>
+                </div>
+              </button>
+            );
+          })}
         </div>
       </div>
 

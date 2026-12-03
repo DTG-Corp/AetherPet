@@ -208,6 +208,12 @@ async fn main() -> Result<()> {
         antigravity_watcher::spawn_antigravity_watcher(state.engine.clone());
     }
 
+    // Bind IPC/WebSocket listener before modifying OS proxy settings so a port
+    // conflict fails fast without leaving the system proxy enabled.
+    let listener = tokio::net::TcpListener::bind(cli.ws_addr).await?;
+    let (shutdown_tx, mut shutdown_rx) = tokio::sync::watch::channel(false);
+    let mut proxy_guard = SystemProxyGuard::new(cli.proxy_addr.port());
+
     // Launch selected collector
     match collector_mode.as_str() {
         "simulate" => {
@@ -233,10 +239,7 @@ async fn main() -> Result<()> {
                         error!(error = %err, "auto-setup failed installing CA");
                     }
                 }
-                match redirector::set_macos_system_proxy(true, cli.proxy_addr.port()) {
-                    Ok(svcs) => info!(services = ?svcs, "Auto-enabled macOS System HTTPS Proxy"),
-                    Err(err) => error!(error = %err, "auto-setup failed enabling system proxy"),
-                }
+                proxy_guard.enable();
                 if let Err(err) = cursor_hook::ensure_cursor_hook_installed() {
                     error!(error = %err, "auto-setup failed installing Cursor hook");
                 }
@@ -244,10 +247,13 @@ async fn main() -> Result<()> {
             let mitm_tx = chunk_tx.clone();
             let proxy_addr = cli.proxy_addr;
             let ca = ca_paths.clone();
+            let mitm_shutdown_tx = shutdown_tx.clone();
             tokio::spawn(async move {
-                if let Err(err) = run_mitm_proxy(proxy_addr, &ca, mitm_tx).await {
-                    error!(error = %err, "MITM proxy exited");
+                match run_mitm_proxy(proxy_addr, &ca, mitm_tx).await {
+                    Ok(()) => info!("MITM proxy stopped; shutting down daemon"),
+                    Err(err) => error!(error = %err, "MITM proxy exited; shutting down daemon"),
                 }
+                let _ = mitm_shutdown_tx.send(true);
             });
         }
     }
@@ -264,23 +270,89 @@ async fn main() -> Result<()> {
         .layer(middleware::from_fn(cors_middleware))
         .with_state(state);
 
-    let listener = tokio::net::TcpListener::bind(cli.ws_addr).await?;
     info!(addr = %cli.ws_addr, mode = %collector_mode, "AetherPet IPC/WebSocket server listening");
 
-    let auto_setup = cli.auto_setup;
-    let proxy_port = cli.proxy_addr.port();
-    let is_mitm = collector_mode == "mitm";
-
-    axum::serve(listener, app)
+    let serve_result = axum::serve(listener, app)
         .with_graceful_shutdown(async move {
-            let _ = tokio::signal::ctrl_c().await;
-            if auto_setup && is_mitm {
-                info!("Shutting down: disabling macOS System HTTPS Proxy");
-                let _ = redirector::set_macos_system_proxy(false, proxy_port);
+            tokio::select! {
+                _ = wait_for_shutdown_signal() => {}
+                _ = shutdown_rx.changed() => {}
             }
         })
-        .await?;
+        .await;
+
+    proxy_guard.disable();
+    serve_result?;
     Ok(())
+}
+
+/// RAII guard that disables the macOS System HTTPS Proxy when dropped or explicitly disabled.
+struct SystemProxyGuard {
+    port: u16,
+    active: bool,
+}
+
+impl SystemProxyGuard {
+    fn new(port: u16) -> Self {
+        Self { port, active: false }
+    }
+
+    fn enable(&mut self) {
+        match redirector::set_macos_system_proxy(true, self.port) {
+            Ok(svcs) => {
+                self.active = true;
+                info!(services = ?svcs, "Auto-enabled macOS System HTTPS Proxy");
+            }
+            Err(err) => error!(error = %err, "auto-setup failed enabling system proxy"),
+        }
+    }
+
+    fn disable(&mut self) {
+        if !self.active {
+            return;
+        }
+        self.active = false;
+        info!("Shutting down: disabling macOS System HTTPS Proxy");
+        if let Err(err) = redirector::set_macos_system_proxy(false, self.port) {
+            error!(error = %err, "failed disabling macOS System HTTPS Proxy");
+        }
+    }
+}
+
+impl Drop for SystemProxyGuard {
+    fn drop(&mut self) {
+        self.disable();
+    }
+}
+
+async fn wait_for_shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        let mut sigterm = signal(SignalKind::terminate()).ok();
+        let mut sighup = signal(SignalKind::hangup()).ok();
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = async {
+                if let Some(ref mut s) = sigterm {
+                    s.recv().await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            } => {}
+            _ = async {
+                if let Some(ref mut s) = sighup {
+                    s.recv().await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            } => {}
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
 }
 
 async fn cors_middleware(req: Request<axum::body::Body>, next: Next) -> Response {

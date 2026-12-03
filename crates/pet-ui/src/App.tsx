@@ -3,6 +3,12 @@ import { PetCanvas } from "./components/PetCanvas";
 import { Dashboard } from "./components/Dashboard";
 import { computePetLevel } from "./petLevel";
 import {
+  DEFAULT_PET_SKIN_ID,
+  isValidPetSkinId,
+  PET_SKIN_STORAGE_KEY,
+} from "./skins/registry";
+import { PetSkinId } from "./skins/types";
+import {
   formatProviderName,
   LlmCallRecord,
   PeriodCostSummary,
@@ -67,6 +73,65 @@ export const App: React.FC = () => {
     }
   });
   const [justLeveledUp, setJustLeveledUp] = useState(false);
+  const [skinId, setSkinId] = useState<PetSkinId>(() => {
+    try {
+      const saved = localStorage.getItem(PET_SKIN_STORAGE_KEY);
+      return isValidPetSkinId(saved) ? saved : DEFAULT_PET_SKIN_ID;
+    } catch {
+      return DEFAULT_PET_SKIN_ID;
+    }
+  });
+
+  const handleChangeSkin = useCallback(async (nextSkin: PetSkinId) => {
+    setSkinId(nextSkin);
+    try {
+      localStorage.setItem(PET_SKIN_STORAGE_KEY, nextSkin);
+    } catch {
+      // Ignore storage errors
+    }
+    if (isTauri()) {
+      try {
+        const { emit } = await import("@tauri-apps/api/event");
+        await emit("pet-skin-changed", { skinId: nextSkin });
+      } catch {
+        // Ignore outside Tauri
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === PET_SKIN_STORAGE_KEY && isValidPetSkinId(e.newValue)) {
+        setSkinId(e.newValue);
+      }
+    };
+    window.addEventListener("storage", onStorage);
+
+    if (isTauri()) {
+      (async () => {
+        try {
+          const { listen } = await import("@tauri-apps/api/event");
+          unlisten = await listen<{ skinId?: string }>(
+            "pet-skin-changed",
+            (event) => {
+              const next = event.payload?.skinId;
+              if (isValidPetSkinId(next)) {
+                setSkinId(next);
+              }
+            }
+          );
+        } catch {
+          // Ignore
+        }
+      })();
+    }
+
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      if (unlisten) unlisten();
+    };
+  }, []);
 
   const petLevel = computePetLevel(lifetimeTokens);
   const prevLevelRef = useRef<number>(petLevel.level);
@@ -372,6 +437,8 @@ export const App: React.FC = () => {
         sessionCostUsd={sessionCostUsd}
         sessionTokens={sessionTokens}
         petLevel={petLevel}
+        skinId={skinId}
+        onChangeSkin={handleChangeSkin}
         connected={connected}
         onTogglePause={() =>
           sendCommand({ command: paused ? "resume" : "pause" })
@@ -434,6 +501,7 @@ export const App: React.FC = () => {
             level={petLevel.level}
             accentColor={petLevel.accentColor}
             justLeveledUp={justLeveledUp}
+            skinId={skinId}
           />
         </div>
 

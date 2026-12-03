@@ -74,8 +74,15 @@ fn stop_child_daemon(state: &DaemonProcess) {
             #[cfg(unix)]
             {
                 let pid = child.id().to_string();
-                let _ = Command::new("kill").args(["-INT", &pid]).status();
-                std::thread::sleep(Duration::from_millis(250));
+                let _ = Command::new("kill").args(["-TERM", &pid]).status();
+                let deadline = std::time::Instant::now() + Duration::from_secs(3);
+                while std::time::Instant::now() < deadline {
+                    match child.try_wait() {
+                        Ok(Some(_)) => return,
+                        Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+                        Err(_) => break,
+                    }
+                }
             }
             let _ = child.kill();
             let _ = child.wait();
