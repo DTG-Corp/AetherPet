@@ -57,6 +57,11 @@ export type PetEvent =
       message: string;
       unreplied_minutes: number;
       timestamp_ms: number;
+    }
+  | {
+      type: "assistant_reminder_acked";
+      reminder_id: number;
+      action: string;
     };
 
 export interface ScopeRuleConfig {

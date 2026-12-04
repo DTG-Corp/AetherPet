@@ -212,6 +212,8 @@ export const AssistantPanel: React.FC = () => {
 
   useEffect(() => {
     loadAll();
+    const timer = window.setInterval(loadAll, 5000);
+    return () => window.clearInterval(timer);
   }, [loadAll]);
 
   const handleSave = async () => {
@@ -266,15 +268,36 @@ export const AssistantPanel: React.FC = () => {
     action: "replied" | "snooze" | "dismiss",
     snoozeMinutes?: number
   ) => {
+    const nextStatus =
+      action === "replied"
+        ? "replied"
+        : action === "snooze"
+        ? "snoozed"
+        : "dismissed";
+
+    setReminders((prev) =>
+      prev.map((item) =>
+        item.id === id ? { ...item, status: nextStatus } : item
+      )
+    );
+
     try {
-      await fetch(`${API_BASE}/api/assistant/reminders/${id}/ack`, {
+      const res = await fetch(`${API_BASE}/api/assistant/reminders/${id}/ack`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action, snooze_minutes: snoozeMinutes }),
       });
-      loadAll();
+      if (!res.ok) {
+        setSaveNote(`Failed to update reminder (HTTP ${res.status}).`);
+        window.setTimeout(() => setSaveNote(null), 2500);
+        await loadAll();
+        return;
+      }
+      await loadAll();
     } catch {
-      // Ignore
+      setSaveNote("Cannot connect to daemon to update reminder.");
+      window.setTimeout(() => setSaveNote(null), 2500);
+      await loadAll();
     }
   };
 
@@ -590,14 +613,18 @@ export const AssistantPanel: React.FC = () => {
                   </div>
                   <div className="assistant-row-actions">
                     <button
-                      className="btn-mini"
+                      type="button"
+                      className={`btn-mini ${r.status === "replied" ? "done" : ""}`}
+                      disabled={r.status === "replied"}
                       onClick={() => handleAck(r.id, "replied")}
-                      title="Mark as replied"
+                      title={r.status === "replied" ? "Replied" : "Mark as replied"}
                     >
                       <Check size={12} />
                     </button>
                     <button
+                      type="button"
                       className="btn-mini"
+                      disabled={r.status === "replied" || r.status === "dismissed"}
                       onClick={() => handleAck(r.id, "snooze", 15)}
                       title="Snooze 15 minutes"
                     >

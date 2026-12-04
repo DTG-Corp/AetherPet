@@ -169,6 +169,10 @@ pub enum PetEvent {
         unreplied_minutes: u64,
         timestamp_ms: i64,
     },
+    AssistantReminderAcked {
+        reminder_id: i64,
+        action: String,
+    },
 }
 
 /// Scope of an incoming message or notification.

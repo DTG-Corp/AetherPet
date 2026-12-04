@@ -99,10 +99,34 @@ pub fn classify_window_title(
         return None;
     }
 
-    let sender = if let Some(n) = unread {
-        format!("{app_name} ({n} unread)")
+    let social_group = if lower.contains("facebook") && !lower.contains("messenger") {
+        Some("Facebook")
+    } else if lower.contains("youtube") {
+        Some("YouTube")
+    } else if lower.contains("reddit") {
+        Some("Reddit")
+    } else if lower.contains("instagram") {
+        Some("Instagram")
+    } else if lower.contains("tiktok") {
+        Some("TikTok")
     } else {
-        app_name.to_string()
+        None
+    };
+
+    let (chat_scope, group_name, sender) = if let Some(site) = social_group {
+        let s = if let Some(n) = unread {
+            format!("{site} ({n} unread)")
+        } else {
+            site.to_string()
+        };
+        (ChatScope::Group, Some(site.to_string()), s)
+    } else {
+        let s = if let Some(n) = unread {
+            format!("{app_name} ({n} unread)")
+        } else {
+            app_name.to_string()
+        };
+        (ChatScope::Private, None, s)
     };
 
     let normalized_key: String = lower
@@ -119,8 +143,8 @@ pub fn classify_window_title(
             normalized_key.trim()
         ),
         sender,
-        group_name: None,
-        chat_scope: ChatScope::Private,
+        group_name,
+        chat_scope,
         body_preview: trimmed.chars().take(240).collect(),
         timestamp_ms,
     })
@@ -172,21 +196,22 @@ pub fn spawn_browser_ax_watcher(
                     .unwrap_or_default();
 
                 let scanned = snapshots.len();
-                let mut current_keys = HashSet::new();
                 let mut newly_matched = 0u64;
+
+                if seen_titles.len() > 500 {
+                    seen_titles.clear();
+                }
 
                 for (app_name, title) in snapshots {
                     if let Some(notif) = classify_window_title(&app_name, &title, now_ms) {
                         let dedup_key = format!("{}:{}", notif.conversation_key, notif.body_preview);
-                        current_keys.insert(dedup_key.clone());
-                        if !seen_titles.contains(&dedup_key) {
+                        if seen_titles.insert(dedup_key) {
                             if let Ok(Some(_)) = assistant.ingest_notification(notif).await {
                                 newly_matched += 1;
                             }
                         }
                     }
                 }
-                seen_titles = current_keys;
 
                 let mut st = ax_status.lock().await;
                 st.available = true;
@@ -425,5 +450,11 @@ mod tests {
 
         let normal = classify_window_title("Google Chrome", "YouTube - Music", 3000);
         assert!(normal.is_none());
+
+        let safari_fb = classify_window_title("Safari", "(1) Facebook", 4000)
+            .expect("should match unread count");
+        assert_eq!(safari_fb.app_name, "Safari");
+        assert_eq!(safari_fb.chat_scope, ChatScope::Group);
+        assert_eq!(safari_fb.group_name.as_deref(), Some("Facebook"));
     }
 }

@@ -616,6 +616,12 @@ async fn post_assistant_ack(
         .ack_assistant_reminder(id, &payload.action, payload.snooze_minutes, now_ms)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    if updated {
+        let _ = state.event_tx.send(PetEvent::AssistantReminderAcked {
+            reminder_id: id,
+            action: payload.action,
+        });
+    }
     Ok(Json(serde_json::json!({ "updated": updated })))
 }
 

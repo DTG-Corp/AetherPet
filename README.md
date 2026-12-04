@@ -9,40 +9,39 @@ Cross-platform **Transparent LLM Observability** & **Privacy-First Personal Assi
 
 ---
 
-## Key Features (Conclusion · Explanation · Example)
+## Key Features
 
 ### 1. Floating Desktop Pet & Token-Based Leveling (Lv.1–Lv.10)
-- **Conclusion:** Your Pet lives on your desktop at 60fps, reacts live to AI traffic and personal reminders, and evolves across 10 levels as you work.
-- **Explanation:** Built with Tauri v2 + HTML5 Canvas, the transparent always-on-top window supports click-through on empty areas, position persistence, hover-only HUD (`level`, `XP bar`, live tokens/cost), and real-time states (`IDLE`, `CATCHING`, `EATING_TOKENS`, `CELEBRATE`, `PANIC`). Every tracked LLM token grants XP (`1 token = 1 XP`, up to 25B tokens at Lv.10), unlocking visual evolutions (forehead gem, floating halo, orbiting wisps, celestial crown). You can also switch Pet Skins anytime in the **Cài đặt Pet** tab.
-- **Example:** When Cursor or `agy` streams a response at 45 tok/s, the Pet enters `EATING_TOKENS` with orbs synced to the stream speed, pops a `+1,240 tok | $0.0021` bubble on completion, and bursts particles when leveling up from `Lv.2` to `Lv.3`.
+Your Pet lives on your desktop at 60fps, reacts live to AI traffic and personal reminders, and evolves across 10 levels as you work. Built with Tauri v2 + HTML5 Canvas, the transparent always-on-top window supports click-through on empty areas, position persistence, a hover-only HUD (`level`, `XP bar`, live tokens/cost), and real-time states (`IDLE`, `CATCHING`, `EATING_TOKENS`, `CELEBRATE`, `PANIC`).
 
-### 2. Personal Assistant with `No-AI` vs. `Use-AI` Pattern
-- **Conclusion:** You decide—per chat scope—whether AetherPet handles reminders strictly with local rules (`No-AI`) or summarizes noisy threads with AI (`Use-AI`).
-- **Explanation:** `AssistantEngine` (`monitor-core/src/assistant.rs`) implements a Strategy pattern configurable in the Dashboard:
-  - **`No-AI` (Rule-Based, default for Private 1-on-1 messages):** Zero external API calls. Uses your custom reminder template (`{sender}`, `{app}`, `{minutes}`, `{preview}`, `{group}`), delay thresholds, repeat intervals, keyword filters, ignored senders, and Quiet Hours.
-  - **`Use-AI` (default for Group chats):** Summarizes long/busy group threads using a local-first Ollama (`http://127.0.0.1:11434/v1/chat/completions`) or OpenAI-compatible endpoint, with automatic fallback to your custom template if offline.
-  - **Interactive Pet Bubble:** Due reminders float above the Pet with one-click **Đã rep** (Mark Replied), **15p nữa** (Snooze), and **Dismiss** buttons.
-- **Example:** A private Zalo message from `"Anh Minh"` waits 15 minutes with **zero AI calls** and pops: *"Tin nhắn riêng từ Anh Minh (Zalo) đã 15 phút chưa trả lời!"*. Meanwhile, a 40-message Telegram group thread is summarized by local Ollama into a 1-sentence reminder bubble.
+Every tracked LLM token grants XP (`1 token = 1 XP`, up to 25B tokens at Lv.10), unlocking visual evolutions such as a forehead gem, floating halo, orbiting wisps, and celestial crown. You can switch Pet Skins anytime in the **Cài đặt Pet** tab. For example, when Cursor or `agy` streams a response at 45 tok/s, the Pet enters `EATING_TOKENS` with orbs synced to the stream speed, pops a `+1,240 tok | $0.0021` bubble on completion, and bursts particles when leveling up.
 
-### 3. Legal OS Notification & Browser/Outlook Watchers (Native Rust)
-- **Conclusion:** AetherPet monitors Zalo, Telegram, WhatsApp, Outlook, and browser tabs legally at the OS level—without browser extensions, private APIs, or RAM tampering.
-- **Explanation:**
-  - **macOS Notification Watcher (`notification_watcher.rs`):** Polls macOS Notification Center (`db2/db`) in **read-only** mode (`sqlite3 -readonly` + `plutil`), normalizing apps and classifying `Private` vs. `Group` notifications (plus a universal `POST /api/assistant/ingest` endpoint for Shortcuts/bridges).
-  - **Native Rust `AXUIElement` Browser & Outlook Watcher (`browser_ax_watcher.rs`):** Uses Apple's official `ApplicationServices` Accessibility FFI to inspect window/tab titles of `Google Chrome`, `Microsoft Edge`, `Safari`, `Arc`, and `Microsoft Outlook` for unread badges or important keywords.
-- **Example:** If you leave a browser tab open titled `"Inbox (3) - Outlook"` or `"Apply for Senior Rust Engineer"` unattended past your configured delay, `AXUIElement` catches it and triggers a reminder bubble on the Pet.
+### 2. Personal Assistant with `No-AI` vs. `Use-AI` Strategy
+You choose—per chat scope—whether AetherPet handles reminders strictly with local rules (`No-AI`) or summarizes noisy threads with AI (`Use-AI`). `AssistantEngine` (`monitor-core/src/assistant.rs`) is configurable directly from the Dashboard:
+
+- **`No-AI` (Rule-Based, default for Private 1-on-1 messages):** Zero external API calls. Uses your custom reminder template (`{sender}`, `{app}`, `{minutes}`, `{preview}`, `{group}`), delay thresholds, repeat intervals, keyword filters, ignored senders, and Quiet Hours. For instance, an unanswered private Zalo message waits past your configured delay and pops: *"Tin nhắn riêng từ Anh Minh (Zalo) đã 15 phút chưa trả lời!"*.
+- **`Use-AI` (default for Group chats):** Summarizes long or busy group threads into a concise 1-sentence reminder using a local-first Ollama (`http://127.0.0.1:11434/v1/chat/completions`) or OpenAI-compatible endpoint, with automatic fallback to your custom template if offline.
+- **Interactive Pet Bubble:** Due reminders float above the Pet with one-click **Đã rep** (Mark Replied), **15p nữa** (Snooze), and **Dismiss** actions.
+
+### 3. OS Notification & Browser/Outlook Watchers (Native Rust)
+AetherPet monitors Zalo, Telegram, WhatsApp, Outlook, and browser tabs using native OS interfaces—without browser extensions, private APIs, or RAM tampering:
+
+- **macOS Notification Watcher (`notification_watcher.rs`):** Polls macOS Notification Center (`db2/db`) in **read-only** mode (`sqlite3 -readonly` + `plutil`), normalizing apps and classifying `Private` vs. `Group` notifications (plus a universal `POST /api/assistant/ingest` endpoint for Shortcuts/bridges).
+- **Native Rust `AXUIElement` Browser & Outlook Watcher (`browser_ax_watcher.rs`):** Uses Apple's `ApplicationServices` Accessibility FFI to inspect window and tab titles of `Google Chrome`, `Microsoft Edge`, `Safari`, `Arc`, and `Microsoft Outlook`—catching unattended tabs like `"Inbox (3) - Outlook"` or keyword-matched pages past your configured delay.
 
 ### 4. Independent 3-Tab Dashboard & Embedded WebUI
-- **Conclusion:** Manage observability, assistant rules, and Pet appearance from a clean 3-tab interface—either in the native Tauri window or any browser.
-- **Explanation:** A pinned **Pet Level & XP Banner** stays visible above three dedicated tabs: **LLM Observability** (Today/Week/Month KPIs, Agent/Provider/Period charts, filterable call history), **Trợ lý & Nhắc nhở** (No-AI/AI rules, Quiet Hours, live test simulator, tracked messages), and **Cài đặt Pet** (real-time Skin Picker & animation preview). `monitor-daemon` embeds the built UI so it is also served at `http://127.0.0.1:7878/?view=dashboard`.
-- **Example:** Double-click the Pet (or click the Menu Bar tray icon → **Open Dashboard**), switch to **Trợ lý & Nhắc nhở**, and click **Gửi test lên Pet** to immediately preview a `No-AI` private bubble or `AI` group bubble.
+Manage observability, assistant rules, and Pet appearance from a 3-tab interface—either in the native Tauri window (double-click the Pet or click **Open Dashboard** in the Menu Bar tray) or in any browser at `http://127.0.0.1:7878/?view=dashboard`. A pinned **Pet Level & XP Banner** stays visible above three dedicated tabs:
+
+- **LLM Observability:** Today/Week/Month KPIs, Agent/Provider/Period charts, and filterable call history.
+- **Trợ lý & Nhắc nhở:** `No-AI`/`AI` rules, Quiet Hours, tracked messages, and a **Gửi test lên Pet** simulator to preview bubbles immediately.
+- **Cài đặt Pet:** Real-time Skin Picker and animation preview.
 
 ### 5. Multi-Source LLM Observability Collectors
-- **Conclusion:** Capture token usage, TTFT, latency, and USD cost across local AI agents automatically without changing your agent code.
-- **Explanation:**
-  - **macOS & Windows (`collector-mitm`):** Selective HTTPS MITM proxy (`hudsucker` + `rcgen`) generating a unique per-machine Local Root CA, intercepting only `TARGET_LLM_DOMAINS` (`api.openai.com`, `api.anthropic.com`, `generativelanguage.googleapis.com`, `api.x.ai`, `api.groq.com`, `openrouter.ai`, `api.deepseek.com`, `api.together.xyz`, `api.mistral.ai`, `api.fireworks.ai`, `api.perplexity.ai`, and `localhost`/`127.0.0.1` for Ollama).
-  - **Linux (`collector-linux-ebpf`):** eBPF `SSL_write` / `SSL_read` uprobe/uretprobe collector (`aya` + `aya-ebpf`) with `RingBuf` and `/proc/<pid>/maps` + cgroup container resolution.
-  - **IDE & CLI Watchers:** `antigravity_watcher` (`transcript.jsonl`), `cursor_hook` (`~/.cursor/hooks.json` → `/api/ingest`), and `grok_bot_watcher` (Base32 `.blob` transcripts with `tiktoken-rs`).
-- **Example:** Run `agy` or Cursor IDE normally; `monitor-daemon` automatically records exact `input_tokens`, `cache_read_tokens`, and `output_tokens` into `~/.aetherpet/aetherpet.db` and updates the Dashboard charts in real time.
+Capture token usage, TTFT, latency, and USD cost across local AI agents automatically without changing your agent code:
+
+- **macOS & Windows (`collector-mitm`):** Selective HTTPS MITM proxy (`hudsucker` + `rcgen`) generating a unique per-machine Local Root CA, intercepting only `TARGET_LLM_DOMAINS` (`api.openai.com`, `api.anthropic.com`, `generativelanguage.googleapis.com`, `api.x.ai`, `api.groq.com`, `openrouter.ai`, `api.deepseek.com`, `api.together.xyz`, `api.mistral.ai`, `api.fireworks.ai`, `api.perplexity.ai`, and `localhost`/`127.0.0.1` for Ollama).
+- **Linux (`collector-linux-ebpf`):** eBPF `SSL_write` / `SSL_read` uprobe/uretprobe collector (`aya` + `aya-ebpf`) with `RingBuf` and `/proc/<pid>/maps` + cgroup container resolution.
+- **IDE & CLI Watchers:** `antigravity_watcher` (`transcript.jsonl`), `cursor_hook` (`~/.cursor/hooks.json` → `/api/ingest`), and `grok_bot_watcher` (Base32 `.blob` transcripts with `tiktoken-rs`), recording exact `input_tokens`, `cache_read_tokens`, and `output_tokens` into `~/.aetherpet/aetherpet.db`.
 
 ---
 

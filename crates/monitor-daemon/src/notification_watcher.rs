@@ -51,9 +51,86 @@ pub fn normalize_app_name(app_id: &str) -> String {
         "Messenger".to_string()
     } else if lower.contains("discord") {
         "Discord".to_string()
+    } else if lower.contains("safari") {
+        "Safari".to_string()
+    } else if lower.contains("chrome") {
+        "Google Chrome".to_string()
+    } else if lower.contains("edgemac") || lower.contains("microsoft edge") {
+        "Microsoft Edge".to_string()
+    } else if lower.contains("thebrowser.browser") || lower == "arc" {
+        "Arc".to_string()
+    } else if lower.contains("outlook") {
+        "Microsoft Outlook".to_string()
     } else {
         app_id.to_string()
     }
+}
+
+fn is_browser_app(app_name: &str) -> bool {
+    matches!(
+        app_name,
+        "Safari" | "Google Chrome" | "Microsoft Edge" | "Arc"
+    )
+}
+
+fn looks_like_web_domain(s: &str) -> bool {
+    let lower = s.trim().to_ascii_lowercase();
+    !lower.contains(' ')
+        && (lower.ends_with(".com")
+            || lower.ends_with(".org")
+            || lower.ends_with(".net")
+            || lower.ends_with(".io")
+            || lower.ends_with(".vn")
+            || lower.ends_with(".co"))
+}
+
+/// Detects web/social feed notifications from browsers (e.g. Facebook via Safari)
+/// so they are not misclassified as 1-on-1 private chat DMs.
+fn detect_browser_social_or_feed(
+    app_name: &str,
+    title: &str,
+    sub: Option<&str>,
+    body: &str,
+) -> Option<(String, String)> {
+    if !is_browser_app(app_name) {
+        return None;
+    }
+
+    let title_t = title.trim();
+    let title_lower = title_t.to_ascii_lowercase();
+    let sub_lower = sub.unwrap_or("").to_ascii_lowercase();
+    let body_lower = body.to_ascii_lowercase();
+
+    let is_messenger = title_lower.contains("messenger") || sub_lower.contains("messenger");
+    if is_messenger {
+        return None;
+    }
+
+    let is_facebook = title_lower.contains("facebook")
+        || sub_lower.contains("facebook")
+        || body_lower.contains("facebook");
+
+    if is_facebook {
+        let sender = if !title_t.is_empty() {
+            title_t.to_string()
+        } else {
+            "Facebook".to_string()
+        };
+        return Some((sender, "Facebook".to_string()));
+    }
+
+    if let Some(s) = sub {
+        if looks_like_web_domain(s) {
+            let sender = if !title_t.is_empty() {
+                title_t.to_string()
+            } else {
+                s.to_string()
+            };
+            return Some((sender, s.to_string()));
+        }
+    }
+
+    None
 }
 
 /// Classifies a notification into `Private` vs `Group` and builds an `IncomingNotification`.
@@ -67,18 +144,22 @@ pub fn classify_notification(
     let app_name = normalize_app_name(app_id);
     let sub = subtitle.map(str::trim).filter(|s| !s.is_empty());
 
-    let (chat_scope, sender, group_name) = if let Some(s) = sub {
-        // Group notifications on macOS typically carry group name in title/subtitle.
-        (ChatScope::Group, s.to_string(), Some(title.trim().to_string()))
-    } else if title.contains("•") || title.contains(" | ") || title.to_ascii_lowercase().contains("nhóm") {
-        (
-            ChatScope::Group,
-            title.trim().to_string(),
-            Some(title.trim().to_string()),
-        )
-    } else {
-        (ChatScope::Private, title.trim().to_string(), None)
-    };
+    let (chat_scope, sender, group_name) =
+        if let Some((sender, site_group)) = detect_browser_social_or_feed(&app_name, title, sub, body)
+        {
+            (ChatScope::Group, sender, Some(site_group))
+        } else if let Some(s) = sub {
+            // Group notifications on macOS typically carry group name in title/subtitle.
+            (ChatScope::Group, s.to_string(), Some(title.trim().to_string()))
+        } else if title.contains("•") || title.contains(" | ") || title.to_ascii_lowercase().contains("nhóm") {
+            (
+                ChatScope::Group,
+                title.trim().to_string(),
+                Some(title.trim().to_string()),
+            )
+        } else {
+            (ChatScope::Private, title.trim().to_string(), None)
+        };
 
     let conv_target = group_name.as_deref().unwrap_or(&sender);
     let conversation_key = format!(
@@ -395,5 +476,28 @@ mod tests {
         assert_eq!(grp_n.chat_scope, ChatScope::Group);
         assert_eq!(grp_n.sender, "Minh");
         assert_eq!(grp_n.group_name.as_deref(), Some("AetherPet Dev Group"));
+
+        let safari_fb_no_sub = classify_notification(
+            "com.apple.Safari",
+            "Facebook",
+            None,
+            "Alice commented on your post",
+            3000,
+        );
+        assert_eq!(safari_fb_no_sub.app_name, "Safari");
+        assert_eq!(safari_fb_no_sub.chat_scope, ChatScope::Group);
+        assert_eq!(safari_fb_no_sub.group_name.as_deref(), Some("Facebook"));
+
+        let safari_fb_domain = classify_notification(
+            "com.apple.Safari",
+            "Alice",
+            Some("facebook.com"),
+            "liked your photo",
+            4000,
+        );
+        assert_eq!(safari_fb_domain.app_name, "Safari");
+        assert_eq!(safari_fb_domain.chat_scope, ChatScope::Group);
+        assert_eq!(safari_fb_domain.sender, "Alice");
+        assert_eq!(safari_fb_domain.group_name.as_deref(), Some("Facebook"));
     }
 }

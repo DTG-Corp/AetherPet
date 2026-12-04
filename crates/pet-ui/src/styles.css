@@ -985,8 +985,20 @@ body,
   cursor: pointer;
 }
 
-.btn-mini:hover {
+.btn-mini:hover:not(:disabled) {
   border-color: #38bdf8;
+}
+
+.btn-mini:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.btn-mini.done {
+  opacity: 1;
+  border-color: rgba(52, 211, 153, 0.55);
+  background: rgba(16, 185, 129, 0.18);
+  color: #34d399;
 }
 
 /* Product Tour Overlay & Spotlight */

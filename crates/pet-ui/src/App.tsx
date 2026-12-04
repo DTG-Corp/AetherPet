@@ -278,6 +278,12 @@ export const App: React.FC = () => {
           }, 3000);
           break;
         }
+        case "assistant_reminder_acked": {
+          setActiveReminder((prev) =>
+            prev && prev.reminder_id === evt.reminder_id ? null : prev
+          );
+          break;
+        }
       }
     },
     [refreshHistory]
