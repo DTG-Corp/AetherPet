@@ -1762,7 +1762,10 @@ dependencies = [
  "chrono",
  "flate2",
  "h2",
+ "http-body-util",
  "httparse",
+ "hyper",
+ "hyper-util",
  "monitor-common",
  "serde",
  "serde_json",
@@ -1771,6 +1774,7 @@ dependencies = [
  "tiktoken-rs",
  "tokio",
  "tracing",
+ "url",
 ]
 
 [[package]]
@@ -1779,6 +1783,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "chrono",
  "clap",
  "collector-linux-ebpf",
  "collector-mitm",

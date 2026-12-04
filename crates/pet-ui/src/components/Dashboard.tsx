@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Pause, Play, Power, RefreshCw, ShieldOff, Sparkles } from "lucide-react";
+import { Pause, Play, Power, RefreshCw, ShieldOff } from "lucide-react";
 import {
   LlmCallRecord,
   PeriodCostSummary,
@@ -11,6 +11,7 @@ import { formatXp, PetLevelStatus } from "../petLevel";
 import { PET_SKINS } from "../skins/registry";
 import { PetSkinId } from "../skins/types";
 import { PetCanvas } from "./PetCanvas";
+import { AssistantPanel } from "./AssistantPanel";
 
 interface DashboardProps {
   calls: LlmCallRecord[];
@@ -29,7 +30,6 @@ interface DashboardProps {
   connected: boolean;
   onTogglePause: () => void;
   onCleanupCa: () => void;
-  onSimulateDemo: () => void;
   onRefresh: () => void;
   onQuitApp?: () => void;
 }
@@ -53,7 +53,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
   connected,
   onTogglePause,
   onCleanupCa,
-  onSimulateDemo,
   onRefresh,
   onQuitApp,
 }) => {
@@ -62,6 +61,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [agentFilter, setAgentFilter] = useState<string>("ALL");
   const [providerFilter, setProviderFilter] = useState<string>("ALL");
   const [previewState, setPreviewState] = useState<PetAnimationState>("IDLE");
+  const [activeTab, setActiveTab] = useState<"observability" | "assistant" | "pet">("observability");
 
   const todaySummary = dayStats[0];
   const weekSummary = weekStats[0];
@@ -120,13 +120,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
         <div className="dash-actions">
           <button className="btn-icon" onClick={onRefresh} title="Refresh Data">
             <RefreshCw size={14} />
-          </button>
-          <button
-            className="btn-icon"
-            onClick={onSimulateDemo}
-            title="Simulate LLM Stream"
-          >
-            <Sparkles size={14} />
           </button>
           <button
             className={`btn-pill ${paused ? "resume" : "pause"}`}
@@ -201,6 +194,38 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </div>
       </div>
 
+      <div className="dash-nav-bar">
+        <div className="seg-tabs dash-nav-tabs">
+          <button
+            type="button"
+            className={`seg-btn ${activeTab === "observability" ? "active" : ""}`}
+            onClick={() => setActiveTab("observability")}
+          >
+            LLM Observability
+          </button>
+          <button
+            type="button"
+            className={`seg-btn ${activeTab === "assistant" ? "active" : ""}`}
+            onClick={() => setActiveTab("assistant")}
+          >
+            Trợ lý &amp; Nhắc nhở
+          </button>
+          <button
+            type="button"
+            className={`seg-btn ${activeTab === "pet" ? "active" : ""}`}
+            onClick={() => setActiveTab("pet")}
+          >
+            Cài đặt Pet
+          </button>
+        </div>
+      </div>
+
+      <div className="dash-body">
+      {activeTab === "assistant" ? (
+        <AssistantPanel />
+      ) : activeTab === "pet" ? (
+        <>
+
       {/* Pet Appearance / Skin Picker */}
       <div className="skin-picker-section">
         <div className="skin-picker-header">
@@ -263,7 +288,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
           })}
         </div>
       </div>
-
+        </>
+      ) : (
+        <>
       {/* KPI Cards: Today / Week / Month */}
       <div className="kpi-grid">
         <div className="kpi-card">
@@ -506,6 +533,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
             })
           )}
         </div>
+      </div>
+        </>
+      )}
       </div>
     </div>
   );

@@ -5,6 +5,9 @@ export type PetAnimationState =
   | "CELEBRATE"
   | "PANIC";
 
+export type ChatScope = "private" | "group";
+export type ProcessingMode = "no_ai" | "use_ai";
+
 export type PetEvent =
   | {
       type: "connection_started";
@@ -42,7 +45,82 @@ export type PetEvent =
       paused: boolean;
       collector_mode: string;
       active_connections: number;
+    }
+  | {
+      type: "assistant_reminder";
+      reminder_id: number;
+      app_name: string;
+      chat_scope: ChatScope;
+      processing_mode: ProcessingMode;
+      sender: string;
+      group_name: string | null;
+      message: string;
+      unreplied_minutes: number;
+      timestamp_ms: number;
     };
+
+export interface ScopeRuleConfig {
+  enabled: boolean;
+  processing_mode: ProcessingMode;
+  delay_minutes: number;
+  repeat_interval_minutes: number;
+  custom_template: string;
+  required_keywords: string[];
+  ignored_senders: string[];
+}
+
+export interface AssistantAiConfig {
+  endpoint_url: string;
+  model: string;
+  api_key: string;
+  system_prompt: string;
+}
+
+export interface AssistantConfig {
+  enabled: boolean;
+  notification_watcher_enabled: boolean;
+  watched_apps: string[];
+  private_rule: ScopeRuleConfig;
+  group_rule: ScopeRuleConfig;
+  quiet_hours_start: string | null;
+  quiet_hours_end: string | null;
+  ai: AssistantAiConfig;
+}
+
+export interface AssistantReminderRecord {
+  id: number;
+  app_name: string;
+  conversation_key: string;
+  sender: string;
+  group_name: string | null;
+  chat_scope: ChatScope;
+  processing_mode: ProcessingMode;
+  last_preview: string;
+  last_rendered_message: string | null;
+  first_unread_at_ms: number;
+  last_incoming_at_ms: number;
+  last_reminded_at_ms: number | null;
+  snoozed_until_ms: number | null;
+  status: string;
+  reminder_count: number;
+}
+
+export interface BrowserAxStatus {
+  available: boolean;
+  detail: string;
+  scanned_windows: number;
+  matched_count: number;
+}
+
+export interface WatcherStatus {
+  platform: string;
+  mode: string;
+  available: boolean;
+  detail: string;
+  last_poll_ms: number | null;
+  ingested_count: number;
+  browser_ax?: BrowserAxStatus;
+}
 
 export interface LlmCallRecord {
   id: number | null;

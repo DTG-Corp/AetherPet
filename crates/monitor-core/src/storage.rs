@@ -2,7 +2,8 @@
 
 use anyhow::Result;
 use monitor_common::{
-    LlmCallRecord, PeriodCostSummary, ProcessCostSummary, ProviderCostSummary,
+    AssistantConfig, AssistantReminderRecord, ChatScope, IncomingNotification, LlmCallRecord,
+    PeriodCostSummary, ProcessCostSummary, ProcessingMode, ProviderCostSummary,
 };
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 use sqlx::{Row, SqlitePool};
@@ -75,6 +76,32 @@ impl StorageHandle {
             );
             CREATE INDEX IF NOT EXISTS idx_llm_calls_created_at ON llm_calls(created_at_ms DESC);
             CREATE INDEX IF NOT EXISTS idx_llm_calls_process ON llm_calls(process_name);
+
+            CREATE TABLE IF NOT EXISTS assistant_config (
+                key TEXT PRIMARY KEY,
+                config_json TEXT NOT NULL,
+                updated_at_ms INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS assistant_reminders (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                app_name TEXT NOT NULL,
+                conversation_key TEXT NOT NULL UNIQUE,
+                sender TEXT NOT NULL,
+                group_name TEXT,
+                chat_scope TEXT NOT NULL,
+                processing_mode TEXT NOT NULL,
+                last_preview TEXT NOT NULL,
+                last_rendered_message TEXT,
+                first_unread_at_ms INTEGER NOT NULL,
+                last_incoming_at_ms INTEGER NOT NULL,
+                last_reminded_at_ms INTEGER,
+                snoozed_until_ms INTEGER,
+                status TEXT NOT NULL DEFAULT 'pending',
+                reminder_count INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE INDEX IF NOT EXISTS idx_assistant_reminders_status
+                ON assistant_reminders(status, last_incoming_at_ms DESC);
             "#,
         )
         .execute(pool)
@@ -248,6 +275,256 @@ impl StorageHandle {
                 total_cost_usd: r.get("total_cost_usd"),
             })
             .collect())
+    }
+
+    /// Loads persisted assistant policy config or returns defaults.
+    pub async fn load_assistant_config(&self) -> Result<AssistantConfig> {
+        let row = sqlx::query("SELECT config_json FROM assistant_config WHERE key = 'default'")
+            .fetch_optional(&self.pool)
+            .await?;
+
+        if let Some(r) = row {
+            let json: String = r.get("config_json");
+            if let Ok(cfg) = serde_json::from_str::<AssistantConfig>(&json) {
+                return Ok(cfg);
+            }
+        }
+        Ok(AssistantConfig::default())
+    }
+
+    /// Saves assistant policy config to SQLite.
+    pub async fn save_assistant_config(&self, cfg: &AssistantConfig) -> Result<()> {
+        let json = serde_json::to_string(cfg)?;
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        sqlx::query(
+            r#"
+            INSERT INTO assistant_config (key, config_json, updated_at_ms)
+            VALUES ('default', ?, ?)
+            ON CONFLICT(key) DO UPDATE SET
+                config_json = excluded.config_json,
+                updated_at_ms = excluded.updated_at_ms
+            "#,
+        )
+        .bind(json)
+        .bind(now_ms)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Upserts an incoming notification into `assistant_reminders`, resetting `pending` state
+    /// when a new message arrives for an already-tracked conversation.
+    pub async fn upsert_incoming_notification(
+        &self,
+        notif: &IncomingNotification,
+        mode: ProcessingMode,
+    ) -> Result<i64> {
+        let scope_str = scope_to_str(notif.chat_scope);
+        let mode_str = mode_to_str(mode);
+
+        let row = sqlx::query(
+            r#"
+            INSERT INTO assistant_reminders (
+                app_name, conversation_key, sender, group_name, chat_scope, processing_mode,
+                last_preview, first_unread_at_ms, last_incoming_at_ms, status, reminder_count
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0)
+            ON CONFLICT(conversation_key) DO UPDATE SET
+                app_name = excluded.app_name,
+                sender = excluded.sender,
+                group_name = COALESCE(excluded.group_name, assistant_reminders.group_name),
+                chat_scope = excluded.chat_scope,
+                processing_mode = excluded.processing_mode,
+                last_preview = excluded.last_preview,
+                first_unread_at_ms = CASE
+                    WHEN assistant_reminders.status IN ('replied', 'dismissed') THEN excluded.last_incoming_at_ms
+                    ELSE assistant_reminders.first_unread_at_ms
+                END,
+                last_incoming_at_ms = excluded.last_incoming_at_ms,
+                snoozed_until_ms = CASE
+                    WHEN assistant_reminders.status IN ('replied', 'dismissed') THEN NULL
+                    ELSE assistant_reminders.snoozed_until_ms
+                END,
+                status = CASE
+                    WHEN assistant_reminders.status IN ('replied', 'dismissed') THEN 'pending'
+                    ELSE assistant_reminders.status
+                END
+            RETURNING id
+            "#,
+        )
+        .bind(&notif.app_name)
+        .bind(&notif.conversation_key)
+        .bind(&notif.sender)
+        .bind(&notif.group_name)
+        .bind(scope_str)
+        .bind(mode_str)
+        .bind(&notif.body_preview)
+        .bind(notif.timestamp_ms)
+        .bind(notif.timestamp_ms)
+        .fetch_one(&self.pool)
+        .await?;
+
+        Ok(row.get("id"))
+    }
+
+    /// Lists recent tracked assistant reminders/conversations for the Dashboard.
+    pub async fn list_assistant_reminders(
+        &self,
+        limit: i64,
+    ) -> Result<Vec<AssistantReminderRecord>> {
+        let rows = sqlx::query(
+            r#"
+            SELECT id, app_name, conversation_key, sender, group_name, chat_scope,
+                   processing_mode, last_preview, last_rendered_message,
+                   first_unread_at_ms, last_incoming_at_ms, last_reminded_at_ms,
+                   snoozed_until_ms, status, reminder_count
+            FROM assistant_reminders
+            ORDER BY last_incoming_at_ms DESC
+            LIMIT ?
+            "#,
+        )
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(rows.into_iter().map(row_to_reminder).collect())
+    }
+
+    /// Lists active (`pending` or `snoozed`) conversations for reminder evaluation.
+    pub async fn list_pending_assistant_reminders(&self) -> Result<Vec<AssistantReminderRecord>> {
+        let rows = sqlx::query(
+            r#"
+            SELECT id, app_name, conversation_key, sender, group_name, chat_scope,
+                   processing_mode, last_preview, last_rendered_message,
+                   first_unread_at_ms, last_incoming_at_ms, last_reminded_at_ms,
+                   snoozed_until_ms, status, reminder_count
+            FROM assistant_reminders
+            WHERE status IN ('pending', 'snoozed')
+            ORDER BY last_incoming_at_ms ASC
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(rows.into_iter().map(row_to_reminder).collect())
+    }
+
+    /// Records that a reminder bubble was emitted for a conversation.
+    pub async fn mark_reminder_sent(
+        &self,
+        id: i64,
+        now_ms: i64,
+        rendered_message: &str,
+        mode: ProcessingMode,
+    ) -> Result<()> {
+        sqlx::query(
+            r#"
+            UPDATE assistant_reminders
+            SET last_reminded_at_ms = ?,
+                last_rendered_message = ?,
+                processing_mode = ?,
+                status = 'pending',
+                snoozed_until_ms = NULL,
+                reminder_count = reminder_count + 1
+            WHERE id = ?
+            "#,
+        )
+        .bind(now_ms)
+        .bind(rendered_message)
+        .bind(mode_to_str(mode))
+        .bind(id)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Acknowledges a reminder (`replied`, `dismiss`, or `snooze`).
+    pub async fn ack_assistant_reminder(
+        &self,
+        id: i64,
+        action: &str,
+        snooze_minutes: Option<u32>,
+        now_ms: i64,
+    ) -> Result<bool> {
+        let res = match action {
+            "snooze" => {
+                let mins = snooze_minutes.unwrap_or(15).max(1) as i64;
+                let until = now_ms + mins * 60_000;
+                sqlx::query(
+                    "UPDATE assistant_reminders SET status = 'snoozed', snoozed_until_ms = ? WHERE id = ?",
+                )
+                .bind(until)
+                .bind(id)
+                .execute(&self.pool)
+                .await?
+            }
+            "replied" => {
+                sqlx::query(
+                    "UPDATE assistant_reminders SET status = 'replied', snoozed_until_ms = NULL WHERE id = ?",
+                )
+                .bind(id)
+                .execute(&self.pool)
+                .await?
+            }
+            _ => {
+                sqlx::query(
+                    "UPDATE assistant_reminders SET status = 'dismissed', snoozed_until_ms = NULL WHERE id = ?",
+                )
+                .bind(id)
+                .execute(&self.pool)
+                .await?
+            }
+        };
+        Ok(res.rows_affected() > 0)
+    }
+}
+
+fn scope_to_str(scope: ChatScope) -> &'static str {
+    match scope {
+        ChatScope::Private => "private",
+        ChatScope::Group => "group",
+    }
+}
+
+fn str_to_scope(s: &str) -> ChatScope {
+    match s {
+        "group" => ChatScope::Group,
+        _ => ChatScope::Private,
+    }
+}
+
+fn mode_to_str(mode: ProcessingMode) -> &'static str {
+    match mode {
+        ProcessingMode::NoAi => "no_ai",
+        ProcessingMode::UseAi => "use_ai",
+    }
+}
+
+fn str_to_mode(s: &str) -> ProcessingMode {
+    match s {
+        "use_ai" => ProcessingMode::UseAi,
+        _ => ProcessingMode::NoAi,
+    }
+}
+
+fn row_to_reminder(r: sqlx::sqlite::SqliteRow) -> AssistantReminderRecord {
+    let scope_str: String = r.get("chat_scope");
+    let mode_str: String = r.get("processing_mode");
+    AssistantReminderRecord {
+        id: r.get("id"),
+        app_name: r.get("app_name"),
+        conversation_key: r.get("conversation_key"),
+        sender: r.get("sender"),
+        group_name: r.get("group_name"),
+        chat_scope: str_to_scope(&scope_str),
+        processing_mode: str_to_mode(&mode_str),
+        last_preview: r.get("last_preview"),
+        last_rendered_message: r.get("last_rendered_message"),
+        first_unread_at_ms: r.get("first_unread_at_ms"),
+        last_incoming_at_ms: r.get("last_incoming_at_ms"),
+        last_reminded_at_ms: r.get("last_reminded_at_ms"),
+        snoozed_until_ms: r.get("snoozed_until_ms"),
+        status: r.get("status"),
+        reminder_count: r.get::<i64, _>("reminder_count") as u32,
     }
 }
 

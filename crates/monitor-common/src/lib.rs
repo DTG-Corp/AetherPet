@@ -158,6 +158,160 @@ pub enum PetEvent {
         collector_mode: String,
         active_connections: usize,
     },
+    AssistantReminder {
+        reminder_id: i64,
+        app_name: String,
+        chat_scope: ChatScope,
+        processing_mode: ProcessingMode,
+        sender: String,
+        group_name: Option<String>,
+        message: String,
+        unreplied_minutes: u64,
+        timestamp_ms: i64,
+    },
+}
+
+/// Scope of an incoming message or notification.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatScope {
+    Private,
+    Group,
+}
+
+/// Processing strategy selected by the user: strictly local rules (no AI) or AI-assisted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProcessingMode {
+    NoAi,
+    UseAi,
+}
+
+/// Per-scope rule configuration for reminder timing, templates, and conditions.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScopeRuleConfig {
+    pub enabled: bool,
+    pub processing_mode: ProcessingMode,
+    /// Minutes to wait after an incoming message before triggering a reminder.
+    pub delay_minutes: u32,
+    /// Minimum minutes between repeated reminders for the same conversation (0 = remind once).
+    pub repeat_interval_minutes: u32,
+    /// Custom template used in `NoAi` mode (or as fallback if AI is disabled/unavailable).
+    /// Supported placeholders: `{sender}`, `{app}`, `{minutes}`, `{preview}`, `{group}`.
+    pub custom_template: String,
+    /// Optional keyword filter (case-insensitive). If non-empty, only matching messages trigger.
+    pub required_keywords: Vec<String>,
+    /// Senders or group names to ignore (case-insensitive substring match).
+    pub ignored_senders: Vec<String>,
+}
+
+/// Optional AI configuration used only when a scope has `ProcessingMode::UseAi`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AssistantAiConfig {
+    /// OpenAI-compatible or Ollama `/api/chat` or `/v1/chat/completions` base URL.
+    pub endpoint_url: String,
+    pub model: String,
+    #[serde(default)]
+    pub api_key: String,
+    /// System prompt instructing how AI should summarize or triage group/topic messages.
+    pub system_prompt: String,
+}
+
+/// Full user-configurable assistant & notification watcher policy.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AssistantConfig {
+    pub enabled: bool,
+    /// Enables the legal OS Notification Center watcher (e.g. macOS Notification Center).
+    pub notification_watcher_enabled: bool,
+    /// List of app names / bundle identifiers to monitor (e.g., Zalo, Telegram, WhatsApp).
+    pub watched_apps: Vec<String>,
+    /// Rule for 1-on-1 / private messages (defaults to `NoAi` for maximum privacy).
+    pub private_rule: ScopeRuleConfig,
+    /// Rule for group chats / channels (defaults to `UseAi` for summarizing noisy threads).
+    pub group_rule: ScopeRuleConfig,
+    /// Optional quiet hours in `HH:MM` 24h local time.
+    pub quiet_hours_start: Option<String>,
+    pub quiet_hours_end: Option<String>,
+    pub ai: AssistantAiConfig,
+}
+
+impl Default for AssistantConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            notification_watcher_enabled: true,
+            watched_apps: vec![
+                "Zalo".to_string(),
+                "Telegram".to_string(),
+                "WhatsApp".to_string(),
+                "Slack".to_string(),
+                "Messenger".to_string(),
+                "Google Chrome".to_string(),
+                "Microsoft Edge".to_string(),
+                "Safari".to_string(),
+                "Arc".to_string(),
+                "Microsoft Outlook".to_string(),
+            ],
+            private_rule: ScopeRuleConfig {
+                enabled: true,
+                processing_mode: ProcessingMode::NoAi,
+                delay_minutes: 15,
+                repeat_interval_minutes: 30,
+                custom_template: "Tin nhắn riêng từ {sender} ({app}) đã {minutes} phút chưa trả lời!".to_string(),
+                required_keywords: Vec::new(),
+                ignored_senders: Vec::new(),
+            },
+            group_rule: ScopeRuleConfig {
+                enabled: true,
+                processing_mode: ProcessingMode::UseAi,
+                delay_minutes: 10,
+                repeat_interval_minutes: 60,
+                custom_template: "Nhóm {group} ({app}) có tin từ {sender} chưa xem ({minutes}p): {preview}".to_string(),
+                required_keywords: Vec::new(),
+                ignored_senders: Vec::new(),
+            },
+            quiet_hours_start: Some("23:00".to_string()),
+            quiet_hours_end: Some("07:00".to_string()),
+            ai: AssistantAiConfig {
+                endpoint_url: "http://127.0.0.1:11434/v1/chat/completions".to_string(),
+                model: "qwen2.5:7b".to_string(),
+                api_key: String::new(),
+                system_prompt: "Tóm tắt ngắn gọn tối đa 1-2 câu tiếng Việt nội dung quan trọng từ tin nhắn hội nhóm sau để hiển thị trên bong bóng nhắc nhở:".to_string(),
+            },
+        }
+    }
+}
+
+/// Normalized incoming notification event from OS Notification Watcher or `/api/assistant/ingest`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IncomingNotification {
+    pub app_name: String,
+    pub conversation_key: String,
+    pub sender: String,
+    pub group_name: Option<String>,
+    pub chat_scope: ChatScope,
+    pub body_preview: String,
+    pub timestamp_ms: i64,
+}
+
+/// Tracked conversation / reminder state persisted in SQLite and shown in Dashboard.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AssistantReminderRecord {
+    pub id: i64,
+    pub app_name: String,
+    pub conversation_key: String,
+    pub sender: String,
+    pub group_name: Option<String>,
+    pub chat_scope: ChatScope,
+    pub processing_mode: ProcessingMode,
+    pub last_preview: String,
+    pub last_rendered_message: Option<String>,
+    pub first_unread_at_ms: i64,
+    pub last_incoming_at_ms: i64,
+    pub last_reminded_at_ms: Option<i64>,
+    pub snoozed_until_ms: Option<i64>,
+    pub status: String,
+    pub reminder_count: u32,
 }
 
 /// Commands sent from `pet-ui` (or CLI) to `monitor-daemon`.

@@ -2,14 +2,16 @@
 //! persists to SQLite, and serves real-time WebSocket + REST API to `pet-ui`.
 
 mod antigravity_watcher;
+mod browser_ax_watcher;
 mod cursor_hook;
 mod grok_bot_watcher;
+mod notification_watcher;
 
 include!(concat!(env!("OUT_DIR"), "/embedded_ui.rs"));
 
 use anyhow::Result;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Query, State};
+use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::{header, Method, Request, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -21,8 +23,10 @@ use collector_mitm::{
     run_mitm_proxy, uninstall_ca, CaBundlePaths,
 };
 use futures::{SinkExt, StreamExt};
-use monitor_common::{DaemonCommand, Direction, PetEvent, RawTlsChunk};
-use monitor_core::{EngineConfig, MonitorEngine, StorageHandle};
+use monitor_common::{
+    AssistantConfig, DaemonCommand, Direction, IncomingNotification, PetEvent, RawTlsChunk,
+};
+use monitor_core::{AssistantEngine, EngineConfig, MonitorEngine, StorageHandle};
 use serde::Serialize;
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -75,6 +79,9 @@ enum Commands {
 struct AppState {
     engine: Arc<Mutex<MonitorEngine>>,
     storage: StorageHandle,
+    assistant: Arc<AssistantEngine>,
+    watcher_status: Arc<Mutex<notification_watcher::WatcherStatus>>,
+    browser_ax_status: Arc<Mutex<browser_ax_watcher::BrowserAxStatus>>,
     event_tx: broadcast::Sender<PetEvent>,
     collector_mode: String,
     ca_paths: CaBundlePaths,
@@ -186,14 +193,28 @@ async fn main() -> Result<()> {
         Some(storage.clone()),
     );
 
+    let assistant = Arc::new(AssistantEngine::new(storage.clone()));
+    let watcher_status = Arc::new(Mutex::new(notification_watcher::WatcherStatus::default()));
+    let browser_ax_status = Arc::new(Mutex::new(browser_ax_watcher::BrowserAxStatus::default()));
+
     let state = Arc::new(AppState {
         engine: Arc::new(Mutex::new(engine)),
         storage,
+        assistant: assistant.clone(),
+        watcher_status: watcher_status.clone(),
+        browser_ax_status: browser_ax_status.clone(),
         event_tx: event_tx.clone(),
         collector_mode: collector_mode.clone(),
         ca_paths: ca_paths.clone(),
         initial_lifetime_tokens,
     });
+
+    notification_watcher::spawn_assistant_tasks(
+        assistant.clone(),
+        event_tx.clone(),
+        watcher_status,
+    );
+    browser_ax_watcher::spawn_browser_ax_watcher(assistant, browser_ax_status);
 
     let (chunk_tx, mut chunk_rx) = mpsc::channel::<RawTlsChunk>(2048);
 
@@ -271,6 +292,15 @@ async fn main() -> Result<()> {
         .route("/api/stats/periods", get(get_period_stats))
         .route("/api/command", post(post_command))
         .route("/api/ingest", post(post_ingest))
+        .route(
+            "/api/assistant/config",
+            get(get_assistant_config).post(post_assistant_config),
+        )
+        .route("/api/assistant/status", get(get_assistant_status))
+        .route("/api/assistant/reminders", get(get_assistant_reminders))
+        .route("/api/assistant/ingest", post(post_assistant_ingest))
+        .route("/api/assistant/test", post(post_assistant_test))
+        .route("/api/assistant/reminders/:id/ack", post(post_assistant_ack))
         .fallback(serve_embedded_ui)
         .layer(middleware::from_fn(cors_middleware))
         .with_state(state);
@@ -489,6 +519,104 @@ async fn post_ingest(
         payload.completion_tokens,
     );
     StatusCode::ACCEPTED
+}
+
+#[derive(serde::Deserialize)]
+struct AckReminderPayload {
+    action: String,
+    #[serde(default)]
+    snooze_minutes: Option<u32>,
+}
+
+async fn get_assistant_config(State(state): State<Arc<AppState>>) -> Json<AssistantConfig> {
+    let cfg = state.assistant.get_config().await.unwrap_or_default();
+    Json(cfg)
+}
+
+async fn post_assistant_config(
+    State(state): State<Arc<AppState>>,
+    Json(cfg): Json<AssistantConfig>,
+) -> Result<Json<AssistantConfig>, StatusCode> {
+    state
+        .assistant
+        .save_config(&cfg)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(cfg))
+}
+
+#[derive(Serialize)]
+struct AssistantCombinedStatus {
+    #[serde(flatten)]
+    notification: notification_watcher::WatcherStatus,
+    browser_ax: browser_ax_watcher::BrowserAxStatus,
+}
+
+async fn get_assistant_status(
+    State(state): State<Arc<AppState>>,
+) -> Json<AssistantCombinedStatus> {
+    let notification = state.watcher_status.lock().await.clone();
+    let browser_ax = state.browser_ax_status.lock().await.clone();
+    Json(AssistantCombinedStatus {
+        notification,
+        browser_ax,
+    })
+}
+
+async fn get_assistant_reminders(
+    State(state): State<Arc<AppState>>,
+) -> Json<Vec<monitor_common::AssistantReminderRecord>> {
+    let list = state
+        .storage
+        .list_assistant_reminders(100)
+        .await
+        .unwrap_or_default();
+    Json(list)
+}
+
+async fn post_assistant_ingest(
+    State(state): State<Arc<AppState>>,
+    Json(mut notif): Json<IncomingNotification>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    if notif.timestamp_ms <= 0 {
+        notif.timestamp_ms = chrono::Utc::now().timestamp_millis();
+    }
+    let id = state
+        .assistant
+        .ingest_notification(notif)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(serde_json::json!({ "accepted": id.is_some(), "id": id })))
+}
+
+async fn post_assistant_test(
+    State(state): State<Arc<AppState>>,
+    Json(mut notif): Json<IncomingNotification>,
+) -> Result<Json<PetEvent>, StatusCode> {
+    if notif.timestamp_ms <= 0 {
+        notif.timestamp_ms = chrono::Utc::now().timestamp_millis() - 16 * 60_000;
+    }
+    let evt = state
+        .assistant
+        .trigger_immediate_test(notif)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let _ = state.event_tx.send(evt.clone());
+    Ok(Json(evt))
+}
+
+async fn post_assistant_ack(
+    State(state): State<Arc<AppState>>,
+    AxumPath(id): AxumPath<i64>,
+    Json(payload): Json<AckReminderPayload>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let updated = state
+        .storage
+        .ack_assistant_reminder(id, &payload.action, payload.snooze_minutes, now_ms)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(serde_json::json!({ "updated": updated })))
 }
 
 async fn apply_command(state: &Arc<AppState>, cmd: DaemonCommand) {

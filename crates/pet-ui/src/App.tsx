@@ -53,6 +53,10 @@ export const App: React.FC = () => {
   const [collectorMode, setCollectorMode] = useState("mitm");
   const [activeBadge, setActiveBadge] = useState<string | null>(null);
   const [bubbleText, setBubbleText] = useState<string | null>(null);
+  const [activeReminder, setActiveReminder] = useState<Extract<
+    PetEvent,
+    { type: "assistant_reminder" }
+  > | null>(null);
   const [isHovered, setIsHovered] = useState(false);
 
   const [calls, setCalls] = useState<LlmCallRecord[]>([]);
@@ -265,9 +269,36 @@ export const App: React.FC = () => {
           setCollectorMode(evt.collector_mode);
           break;
         }
+        case "assistant_reminder": {
+          setActiveReminder(evt);
+          setBubbleText(null);
+          setPetState("CELEBRATE");
+          idleTimerRef.current = window.setTimeout(() => {
+            setPetState("IDLE");
+          }, 3000);
+          break;
+        }
       }
     },
     [refreshHistory]
+  );
+
+  const ackActiveReminder = useCallback(
+    async (action: "replied" | "snooze" | "dismiss", snoozeMinutes?: number) => {
+      if (!activeReminder) return;
+      const id = activeReminder.reminder_id;
+      setActiveReminder(null);
+      try {
+        await fetch(`${API_BASE}/api/assistant/reminders/${id}/ack`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action, snooze_minutes: snoozeMinutes }),
+        });
+      } catch {
+        // Ignore offline errors
+      }
+    },
+    [activeReminder]
   );
 
   // WebSocket connection to monitor-daemon
@@ -396,33 +427,6 @@ export const App: React.FC = () => {
     }
   };
 
-  const simulateDemoStream = () => {
-    const connId = Date.now();
-    const rec: LlmCallRecord = {
-      id: null,
-      connection_id: connId,
-      pid: 9001,
-      process_name: "demo-agent.py",
-      container_name: null,
-      provider: "OpenAI",
-      model: "gpt-4o-mini",
-      prompt_preview: "Analyze latency and token cost for agent workflow",
-      response_preview: "Telemetry nominal: 46.2 tok/s, TTFT 140ms.",
-      prompt_tokens: 180,
-      completion_tokens: 64,
-      cost_usd: 0.0007,
-      ttft_ms: 140,
-      total_ms: 1120,
-      status_code: 200,
-      created_at_ms: Date.now(),
-    };
-    const addedTok = rec.prompt_tokens + rec.completion_tokens;
-    setCalls((prev) => [rec, ...prev].slice(0, 100));
-    setSessionCostUsd((prev) => prev + rec.cost_usd);
-    setSessionTokens((prev) => prev + addedTok);
-    setLifetimeTokens((prev) => prev + addedTok);
-  };
-
   if (dashboardMode) {
     return (
       <Dashboard
@@ -444,7 +448,6 @@ export const App: React.FC = () => {
           sendCommand({ command: paused ? "resume" : "pause" })
         }
         onCleanupCa={() => sendCommand({ command: "cleanup_ca" })}
-        onSimulateDemo={simulateDemoStream}
         onRefresh={refreshHistory}
         onQuitApp={isTauri() ? () => tauriInvoke("quit_app") : undefined}
       />
@@ -481,10 +484,50 @@ export const App: React.FC = () => {
           tauriInvoke("set_click_through", { ignore: true });
         }}
       >
-        {bubbleText && (
-          <div className={`speech-bubble ${petState.toLowerCase()}`}>
-            {bubbleText}
+        {activeReminder ? (
+          <div className="speech-bubble assistant">
+            <div className="bubble-meta">
+              <span className="bubble-app">{activeReminder.app_name}</span>
+              <span
+                className={`bubble-mode ${
+                  activeReminder.processing_mode === "no_ai" ? "no-ai" : "use-ai"
+                }`}
+              >
+                {activeReminder.processing_mode === "no_ai" ? "Rule · No-AI" : "AI Summary"}
+              </span>
+            </div>
+            <div className="bubble-body">{activeReminder.message}</div>
+            <div className="bubble-actions">
+              <button
+                type="button"
+                className="bubble-btn primary"
+                onClick={() => ackActiveReminder("replied")}
+              >
+                Đã rep
+              </button>
+              <button
+                type="button"
+                className="bubble-btn"
+                onClick={() => ackActiveReminder("snooze", 15)}
+              >
+                15p nữa
+              </button>
+              <button
+                type="button"
+                className="bubble-btn"
+                onClick={() => ackActiveReminder("dismiss")}
+                title="Đóng"
+              >
+                ✕
+              </button>
+            </div>
           </div>
+        ) : (
+          bubbleText && (
+            <div className={`speech-bubble ${petState.toLowerCase()}`}>
+              {bubbleText}
+            </div>
+          )
         )}
 
         <div

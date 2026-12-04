@@ -1,5 +1,6 @@
 //! Core HTTP/SSE/token/cost parsing and SQLite persistence engine for AetherPet.
 
+pub mod assistant;
 pub mod compression;
 pub mod engine;
 pub mod http_parser;
@@ -7,6 +8,7 @@ pub mod pricing;
 pub mod sse;
 pub mod storage;
 
+pub use assistant::{AiSummarizer, AssistantEngine, RuleBasedProcessor};
 pub use engine::{EngineConfig, MonitorEngine};
 pub use pricing::{ModelPrice, PricingTable, TokenCounter};
 pub use storage::StorageHandle;
