@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from "react";
-import { Pause, Play, Power, RefreshCw, ShieldOff } from "lucide-react";
+import React, { useCallback, useMemo, useState } from "react";
+import { HelpCircle, Pause, Play, Power, RefreshCw, ShieldOff } from "lucide-react";
 import {
   LlmCallRecord,
   PeriodCostSummary,
@@ -12,6 +12,7 @@ import { PET_SKINS } from "../skins/registry";
 import { PetSkinId } from "../skins/types";
 import { PetCanvas } from "./PetCanvas";
 import { AssistantPanel } from "./AssistantPanel";
+import { DashboardTab, ProductTour } from "./ProductTour";
 
 interface DashboardProps {
   calls: LlmCallRecord[];
@@ -61,7 +62,23 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [agentFilter, setAgentFilter] = useState<string>("ALL");
   const [providerFilter, setProviderFilter] = useState<string>("ALL");
   const [previewState, setPreviewState] = useState<PetAnimationState>("IDLE");
-  const [activeTab, setActiveTab] = useState<"observability" | "assistant" | "pet">("observability");
+  const [activeTab, setActiveTab] = useState<DashboardTab>("observability");
+  const [tourOpen, setTourOpen] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("aetherpet_tour_done_v1") !== "1";
+    } catch {
+      return false;
+    }
+  });
+
+  const handleCloseTour = useCallback(() => {
+    setTourOpen(false);
+    try {
+      localStorage.setItem("aetherpet_tour_done_v1", "1");
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
 
   const todaySummary = dayStats[0];
   const weekSummary = weekStats[0];
@@ -118,6 +135,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </div>
         </div>
         <div className="dash-actions">
+          <button
+            className="btn-pill"
+            onClick={() => setTourOpen(true)}
+            title="Mở Product Tour hướng dẫn sử dụng"
+          >
+            <HelpCircle size={12} />
+            Hướng dẫn
+          </button>
           <button className="btn-icon" onClick={onRefresh} title="Refresh Data">
             <RefreshCw size={14} />
           </button>
@@ -148,7 +173,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       </div>
 
       {/* Pet Level & XP Banner */}
-      <div className="pet-level-banner">
+      <div className="pet-level-banner" data-tour="pet-level">
         <div className="pet-level-left">
           <span
             className="pet-level-badge"
@@ -227,7 +252,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         <>
 
       {/* Pet Appearance / Skin Picker */}
-      <div className="skin-picker-section">
+      <div className="skin-picker-section" data-tour="pet-skins">
         <div className="skin-picker-header">
           <div>
             <div className="skin-picker-title">Ngoại hình Pet</div>
@@ -292,7 +317,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       ) : (
         <>
       {/* KPI Cards: Today / Week / Month */}
-      <div className="kpi-grid">
+      <div className="kpi-grid" data-tour="llm-kpis">
         <div className="kpi-card">
           <div className="kpi-label">Hôm nay ({todaySummary?.period ?? "—"})</div>
           <div className="kpi-value">
@@ -537,6 +562,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </>
       )}
       </div>
+      <ProductTour
+        open={tourOpen}
+        onClose={handleCloseTour}
+        onSwitchTab={setActiveTab}
+      />
     </div>
   );
 };

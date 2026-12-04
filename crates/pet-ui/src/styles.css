@@ -988,3 +988,113 @@ body,
 .btn-mini:hover {
   border-color: #38bdf8;
 }
+
+/* Product Tour Overlay & Spotlight */
+.tour-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  pointer-events: auto;
+}
+
+.tour-dim-fallback {
+  position: fixed;
+  inset: 0;
+  background: rgba(2, 6, 23, 0.7);
+}
+
+.tour-spotlight {
+  position: fixed;
+  border-radius: 12px;
+  border: 2px solid #38bdf8;
+  box-shadow: 0 0 0 9999px rgba(2, 6, 23, 0.72), 0 0 24px rgba(56, 189, 248, 0.45);
+  pointer-events: none;
+  transition: top 0.22s ease, left 0.22s ease, width 0.22s ease, height 0.22s ease;
+}
+
+.tour-card {
+  background: rgba(15, 23, 42, 0.98);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  border-radius: 14px;
+  padding: 14px 16px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: top 0.22s ease, left 0.22s ease;
+  z-index: 51;
+}
+
+.tour-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tour-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+.tour-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.tour-desc {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #cbd5e1;
+}
+
+.tour-tip {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #93c5fd;
+  background: rgba(30, 41, 59, 0.75);
+  border-left: 3px solid #38bdf8;
+  padding: 7px 10px;
+  border-radius: 6px;
+}
+
+.tour-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.tour-dots {
+  display: flex;
+  gap: 6px;
+}
+
+.tour-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  border: none;
+  background: rgba(148, 163, 184, 0.35);
+  cursor: pointer;
+  padding: 0;
+}
+
+.tour-dot.active {
+  width: 18px;
+  background: #38bdf8;
+}
+
+.tour-actions {
+  display: flex;
+  gap: 6px;
+}

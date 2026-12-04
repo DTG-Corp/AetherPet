@@ -39,6 +39,7 @@ impl StorageHandle {
             .await?;
 
         Self::init_schema(&pool).await?;
+        Self::seed_initial_assistant_data(&pool).await?;
         Ok(Self::spawn_with_pool(pool))
     }
 
@@ -51,6 +52,85 @@ impl StorageHandle {
 
         Self::init_schema(&pool).await?;
         Ok(Self::spawn_with_pool(pool))
+    }
+
+    /// Seeds starter assistant configuration and example tracked conversations on first run.
+    async fn seed_initial_assistant_data(pool: &SqlitePool) -> Result<()> {
+        let cfg_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM assistant_config")
+            .fetch_one(pool)
+            .await
+            .unwrap_or(0);
+        if cfg_count == 0 {
+            let default_cfg = AssistantConfig::default();
+            let json = serde_json::to_string(&default_cfg)?;
+            let now_ms = chrono::Utc::now().timestamp_millis();
+            sqlx::query(
+                "INSERT INTO assistant_config (key, config_json, updated_at_ms) VALUES ('default', ?, ?)",
+            )
+            .bind(json)
+            .bind(now_ms)
+            .execute(pool)
+            .await?;
+        }
+
+        let rem_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM assistant_reminders")
+            .fetch_one(pool)
+            .await
+            .unwrap_or(0);
+        if rem_count == 0 {
+            let now_ms = chrono::Utc::now().timestamp_millis();
+            let samples = [
+                (
+                    "Zalo",
+                    "seed:zalo:private:anh-minh",
+                    "Anh Minh",
+                    None::<&str>,
+                    "private",
+                    "no_ai",
+                    "Chiều nay 15h họp chốt kế hoạch nhé!",
+                    "Tin nhắn riêng từ Anh Minh (Zalo) đã 15 phút chưa trả lời!",
+                    now_ms - 25 * 60_000,
+                    "replied",
+                ),
+                (
+                    "Telegram",
+                    "seed:telegram:group:dev-core",
+                    "Lan",
+                    Some("Dev Core"),
+                    "group",
+                    "use_ai",
+                    "Mọi người ơi 16h deploy bản v0.2 nhé, nhớ kiểm tra env trước.",
+                    "[AI] Dev Core: Nhóm chốt lịch deploy v0.2 lúc 16h, cần kiểm tra env.",
+                    now_ms - 45 * 60_000,
+                    "dismissed",
+                ),
+            ];
+            for (app, key, sender, group, scope, mode, preview, rendered, ts, status) in samples {
+                sqlx::query(
+                    r#"
+                    INSERT INTO assistant_reminders (
+                        app_name, conversation_key, sender, group_name, chat_scope, processing_mode,
+                        last_preview, last_rendered_message, first_unread_at_ms, last_incoming_at_ms,
+                        status, reminder_count
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+                    "#,
+                )
+                .bind(app)
+                .bind(key)
+                .bind(sender)
+                .bind(group)
+                .bind(scope)
+                .bind(mode)
+                .bind(preview)
+                .bind(rendered)
+                .bind(ts)
+                .bind(ts)
+                .bind(status)
+                .execute(pool)
+                .await?;
+            }
+        }
+        Ok(())
     }
 
     async fn init_schema(pool: &SqlitePool) -> Result<()> {

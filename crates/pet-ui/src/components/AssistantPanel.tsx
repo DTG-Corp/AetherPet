@@ -278,10 +278,77 @@ export const AssistantPanel: React.FC = () => {
     }
   };
 
+  const applyPreset = (presetId: "balanced" | "strict_no_ai" | "outlook_apply") => {
+    if (presetId === "balanced") {
+      setConfig({
+        ...DEFAULT_CONFIG,
+        ai: config.ai,
+      });
+      setSaveNote("Đã nạp mẫu: Cân bằng (Riêng tư No-AI · Nhóm AI). Bấm Lưu cài đặt để áp dụng.");
+    } else if (presetId === "strict_no_ai") {
+      setConfig({
+        ...DEFAULT_CONFIG,
+        private_rule: { ...DEFAULT_CONFIG.private_rule, processing_mode: "no_ai" },
+        group_rule: { ...DEFAULT_CONFIG.group_rule, processing_mode: "no_ai" },
+        ai: config.ai,
+      });
+      setSaveNote("Đã nạp mẫu: 100% No-AI (Bảo mật tuyệt đối). Bấm Lưu cài đặt để áp dụng.");
+    } else {
+      setConfig({
+        ...DEFAULT_CONFIG,
+        private_rule: {
+          ...DEFAULT_CONFIG.private_rule,
+          processing_mode: "no_ai",
+          delay_minutes: 5,
+          required_keywords: ["Apply", "Interview", "Deadline", "Urgent", "Phỏng vấn", "Offer"],
+          custom_template: "Việc gấp ({app}): {sender} — {preview} ({minutes}p chưa xem)",
+        },
+        group_rule: {
+          ...DEFAULT_CONFIG.group_rule,
+          delay_minutes: 10,
+          required_keywords: ["Apply", "Deadline", "Urgent", "Deploy"],
+        },
+        ai: config.ai,
+      });
+      setSaveNote("Đã nạp mẫu: Outlook & Apply (nhắc nhanh 5p). Bấm Lưu cài đặt để áp dụng.");
+    }
+    window.setTimeout(() => setSaveNote(null), 3500);
+  };
+
   return (
     <>
-      {/* Status & Global Controls */}
+      {/* Starter Presets */}
       <div className="dash-section">
+        <div className="section-header-row">
+          <div className="section-label">Mẫu cài đặt nhanh (Starter Presets)</div>
+          <div className="seg-tabs">
+            <button
+              type="button"
+              className="seg-btn"
+              onClick={() => applyPreset("balanced")}
+            >
+              Cân bằng (Mặc định)
+            </button>
+            <button
+              type="button"
+              className="seg-btn"
+              onClick={() => applyPreset("strict_no_ai")}
+            >
+              100% No-AI
+            </button>
+            <button
+              type="button"
+              className="seg-btn"
+              onClick={() => applyPreset("outlook_apply")}
+            >
+              Outlook &amp; Apply
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Status & Global Controls */}
+      <div className="dash-section" data-tour="assistant-watchers">
         <div className="dash-card assistant-status-bar">
           <div className="assistant-status-left">
             <Bell size={15} />
@@ -328,7 +395,7 @@ export const AssistantPanel: React.FC = () => {
       </div>
 
       {/* Scope Rules: Private (No-AI default) vs Group (AI default) */}
-      <div className="dash-section">
+      <div className="dash-section" data-tour="assistant-rules">
         <div className="dash-grid-2">
           <ScopeRuleEditor
             title="Tin nhắn riêng tư (1-1)"
@@ -440,7 +507,7 @@ export const AssistantPanel: React.FC = () => {
       </div>
 
       {/* Quick Test Simulator */}
-      <div className="dash-section">
+      <div className="dash-section" data-tour="assistant-test">
         <div className="section-label">Thử nghiệm bong bóng nhắc nhở</div>
         <div className="assistant-test-row">
           <select
