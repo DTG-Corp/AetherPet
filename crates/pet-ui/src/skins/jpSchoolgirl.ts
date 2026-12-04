@@ -406,7 +406,7 @@ function renderJpSchoolgirl({
 export const JP_SCHOOLGIRL_SKIN: PetSkinDefinition = {
   id: "jp-schoolgirl",
   name: "Sakura-chan",
-  subtitle: "Nữ sinh Nhật Bản đồng phục thủy thủ & hoa anh đào",
+  subtitle: "Japanese schoolgirl in sailor uniform with sakura accents",
   badge: "Anime",
   render: renderJpSchoolgirl,
 };

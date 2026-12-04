@@ -210,7 +210,7 @@ async fn run_notification_watcher_loop(
                     st.available = false;
                     st.last_poll_ms = Some(now_ms);
                     st.detail = format!(
-                        "Chưa đọc được Notification DB ({err}). Cấp Full Disk Access hoặc dùng /api/assistant/ingest."
+                        "Cannot read Notification DB ({err}). Grant Full Disk Access or use /api/assistant/ingest."
                     );
                 }
             }

@@ -16,56 +16,56 @@ const TOUR_STEPS: TourStep[] = [
   {
     tab: "observability",
     target: "pet-level",
-    badge: "Bước 1 / 6 · Level & XP",
-    title: "Chào mừng đến với AetherPet!",
+    badge: "Step 1 / 6 · Level & XP",
+    title: "Welcome to AetherPet!",
     description:
-      "Thanh Level & XP này luôn hiển thị phía trên. Mỗi token bạn dùng với AI (1 token = 1 XP) giúp Pet tiến hóa từ Lv.1 đến Lv.10 và mở khóa hiệu ứng mới.",
-    tip: "Double-click vào Pet trên màn hình bất cứ lúc nào để mở nhanh Dashboard này.",
+      "Your Pet's Level & XP bar stays pinned at the top. Every AI token you use (1 token = 1 XP) levels up your Pet from Lv.1 to Lv.10 and unlocks visual evolutions.",
+    tip: "Double-click the Pet on your desktop anytime to open this Dashboard.",
   },
   {
     tab: "observability",
     target: "llm-kpis",
-    badge: "Bước 2 / 6 · LLM Observability",
-    title: "Theo dõi Token, Tốc độ & Chi phí AI",
+    badge: "Step 2 / 6 · LLM Observability",
+    title: "Track Tokens, Speed & Cost",
     description:
-      "Khu vực KPI và biểu đồ bên dưới tự động ghi nhận mọi cuộc gọi AI từ Antigravity CLI, Cursor IDE, Grok Bot, Ollama hoặc OpenAI/Anthropic/Gemini.",
-    tip: "Bạn có thể lọc theo Agent hoặc Provider và xem chi tiết Prompt/Response.",
+      "These KPI cards and charts automatically capture LLM calls from Antigravity CLI, Cursor IDE, Grok Bot, Ollama, and OpenAI/Anthropic/Gemini without touching agent code.",
+    tip: "Filter by Agent or Provider and click any call to inspect its Prompt & Response.",
   },
   {
     tab: "assistant",
     target: "assistant-watchers",
-    badge: "Bước 3 / 6 · Watchers hợp pháp",
-    title: "Theo dõi Zalo, Telegram, WhatsApp & Outlook",
+    badge: "Step 3 / 6 · Compliant Watchers",
+    title: "Monitor Zalo, Telegram, WhatsApp & Outlook",
     description:
-      "AetherPet đọc thông báo hệ thống macOS (Read-Only) và dùng Rust AXUIElement đọc tiêu đề tab Chrome / Safari / Edge / Outlook để bắt thư chưa đọc hoặc từ khóa Apply, Deadline.",
-    tip: "Cấp quyền Accessibility (Trợ năng) trong System Settings nếu bạn muốn theo dõi tab Outlook/trình duyệt.",
+      "AetherPet reads macOS Notification Center (Read-Only) and uses native Rust AXUIElement to watch Chrome, Safari, Edge, and Outlook window titles for unread badges or keywords like Apply and Deadline.",
+    tip: "Grant Accessibility permission in System Settings to enable Outlook/Browser tab monitoring.",
   },
   {
     tab: "assistant",
     target: "assistant-rules",
-    badge: "Bước 4 / 6 · Pattern No-AI / AI",
-    title: "Toàn quyền chọn Không dùng AI vs Dùng AI",
+    badge: "Step 4 / 6 · No-AI vs Use-AI",
+    title: "Full Control Over AI Usage",
     description:
-      "Tin nhắn riêng tư (1-1) mặc định KHÔNG dùng AI — App tự nhắc theo câu mẫu của bạn để bảo mật tuyệt đối. Tin nhắn hội nhóm có thể chọn Dùng AI (Ollama local) để tóm tắt.",
-    tip: "Bạn có thể dùng 3 Mẫu cài đặt nhanh ở trên (Cân bằng, 100% No-AI, Outlook & Apply).",
+      "Private 1-on-1 messages default to No-AI — handled strictly by your local rules and custom templates for maximum privacy. Group chats can use local Ollama AI to summarize noisy threads.",
+    tip: "Use the 3 Starter Presets above (Balanced, 100% No-AI, Outlook & Apply) for 1-click setup.",
   },
   {
     tab: "assistant",
     target: "assistant-test",
-    badge: "Bước 5 / 6 · Thử nghiệm ngay",
-    title: "Test bong bóng nhắc nhở tương tác",
+    badge: "Step 5 / 6 · Try It Live",
+    title: "Test Interactive Reminder Bubbles",
     description:
-      "Chọn ứng dụng (Zalo, Telegram, Chrome...) rồi bấm \"Gửi test lên Pet\". Pet sẽ nổi bong bóng chat ngay trên màn hình với nút Đã rep và 15p nữa (Snooze).",
-    tip: "Dữ liệu mẫu ban đầu đã được seed sẵn trong danh sách bên dưới để bạn làm quen.",
+      "Pick an app (Zalo, Telegram, Chrome...) and click \"Send Test to Pet\". Your Pet will pop a floating speech bubble with Replied and 15m later (Snooze) actions.",
+    tip: "Sample conversations are pre-seeded in the Tracked Messages list below.",
   },
   {
     tab: "pet",
     target: "pet-skins",
-    badge: "Bước 6 / 6 · Cài đặt Pet",
-    title: "Chọn ngoại hình (Skin) & Trạng thái Pet",
+    badge: "Step 6 / 6 · Pet Settings",
+    title: "Customize Pet Appearance & States",
     description:
-      "Tại đây bạn có thể đổi nhân vật hiển thị trên desktop (Skin) và xem trước các trạng thái Idle, Eating, Happy, Panic theo thời gian thực.",
-    tip: "Bạn có thể mở lại hướng dẫn này bất cứ lúc nào bằng nút Hướng dẫn ở góc trên phải.",
+      "Switch your desktop Pet's character skin anytime and preview Idle, Eating, Happy, and Panic animations in real time.",
+    tip: "Reopen this Product Tour anytime using the Tour button in the top-right header.",
   },
 ];
 
@@ -209,7 +209,7 @@ export const ProductTour: React.FC<ProductTourProps> = ({
             type="button"
             className="btn-mini"
             onClick={onClose}
-            title="Đóng hướng dẫn"
+            title="Close tour"
           >
             <X size={13} />
           </button>
@@ -218,7 +218,7 @@ export const ProductTour: React.FC<ProductTourProps> = ({
         <div className="tour-title">{step.title}</div>
         <div className="tour-desc">{step.description}</div>
         <div className="tour-tip">
-          <strong>Mẹo:</strong> {step.tip}
+          <strong>Tip:</strong> {step.tip}
         </div>
 
         <div className="tour-footer">
@@ -229,14 +229,14 @@ export const ProductTour: React.FC<ProductTourProps> = ({
                 type="button"
                 className={`tour-dot ${idx === stepIdx ? "active" : ""}`}
                 onClick={() => goTo(idx)}
-                aria-label={`Bước ${idx + 1}`}
+                aria-label={`Step ${idx + 1}`}
               />
             ))}
           </div>
 
           <div className="tour-actions">
             <button type="button" className="btn-pill" onClick={onClose}>
-              Bỏ qua
+              Skip
             </button>
             {!isFirst && (
               <button
@@ -245,7 +245,7 @@ export const ProductTour: React.FC<ProductTourProps> = ({
                 onClick={() => goTo(stepIdx - 1)}
               >
                 <ChevronLeft size={13} />
-                Quay lại
+                Back
               </button>
             )}
             <button
@@ -253,7 +253,7 @@ export const ProductTour: React.FC<ProductTourProps> = ({
               className="btn-pill resume"
               onClick={() => (isLast ? onClose() : goTo(stepIdx + 1))}
             >
-              {isLast ? "Hoàn tất" : "Tiếp theo"}
+              {isLast ? "Done" : "Next"}
               {!isLast && <ChevronRight size={13} />}
             </button>
           </div>

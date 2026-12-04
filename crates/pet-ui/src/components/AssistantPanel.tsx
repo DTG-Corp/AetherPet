@@ -32,7 +32,7 @@ const DEFAULT_CONFIG: AssistantConfig = {
     delay_minutes: 15,
     repeat_interval_minutes: 30,
     custom_template:
-      "Tin nhắn riêng từ {sender} ({app}) đã {minutes} phút chưa trả lời!",
+      "Private message from {sender} ({app}) has been waiting {minutes}m for a reply!",
     required_keywords: [],
     ignored_senders: [],
   },
@@ -42,7 +42,7 @@ const DEFAULT_CONFIG: AssistantConfig = {
     delay_minutes: 10,
     repeat_interval_minutes: 60,
     custom_template:
-      "Nhóm {group} ({app}) có tin từ {sender} chưa xem ({minutes}p): {preview}",
+      "Group {group} ({app}) has an unread message from {sender} ({minutes}m): {preview}",
     required_keywords: [],
     ignored_senders: [],
   },
@@ -53,7 +53,7 @@ const DEFAULT_CONFIG: AssistantConfig = {
     model: "qwen2.5:7b",
     api_key: "",
     system_prompt:
-      "Tóm tắt ngắn gọn tối đa 1-2 câu tiếng Việt nội dung quan trọng từ tin nhắn hội nhóm sau để hiển thị trên bong bóng nhắc nhở:",
+      "Summarize the key point from this group chat message in 1-2 concise English sentences for a desktop reminder bubble:",
   },
 };
 
@@ -90,7 +90,7 @@ const ScopeRuleEditor: React.FC<ScopeRuleEditorProps> = ({
             checked={rule.enabled}
             onChange={(e) => onChange({ ...rule, enabled: e.target.checked })}
           />
-          <span>{rule.enabled ? "Bật" : "Tắt"}</span>
+          <span>{rule.enabled ? "On" : "Off"}</span>
         </label>
       </div>
 
@@ -101,7 +101,7 @@ const ScopeRuleEditor: React.FC<ScopeRuleEditorProps> = ({
           onClick={() => onChange({ ...rule, processing_mode: "no_ai" as ProcessingMode })}
         >
           <ShieldCheck size={12} />
-          Không dùng AI
+          No-AI (Local Rules)
         </button>
         <button
           type="button"
@@ -109,13 +109,13 @@ const ScopeRuleEditor: React.FC<ScopeRuleEditorProps> = ({
           onClick={() => onChange({ ...rule, processing_mode: "use_ai" as ProcessingMode })}
         >
           <Bot size={12} />
-          Dùng AI tóm tắt
+          Use AI Summary
         </button>
       </div>
 
       <div className="assistant-grid-2">
         <label className="assistant-field">
-          <span>Nhắc sau (phút)</span>
+          <span>Remind after (minutes)</span>
           <input
             type="number"
             min={0}
@@ -127,7 +127,7 @@ const ScopeRuleEditor: React.FC<ScopeRuleEditorProps> = ({
           />
         </label>
         <label className="assistant-field">
-          <span>Lặp lại (phút, 0 = 1 lần)</span>
+          <span>Repeat every (min, 0 = once)</span>
           <input
             type="number"
             min={0}
@@ -145,7 +145,7 @@ const ScopeRuleEditor: React.FC<ScopeRuleEditorProps> = ({
 
       <label className="assistant-field">
         <span>
-          Câu nhắc tuỳ chỉnh <small>({" {sender}, {app}, {minutes}, {preview}, {group}"})</small>
+          Custom reminder template <small>({" {sender}, {app}, {minutes}, {preview}, {group}"})</small>
         </span>
         <textarea
           rows={2}
@@ -156,10 +156,10 @@ const ScopeRuleEditor: React.FC<ScopeRuleEditorProps> = ({
 
       <div className="assistant-grid-2">
         <label className="assistant-field">
-          <span>Từ khóa bắt buộc</span>
+          <span>Required keywords</span>
           <input
             type="text"
-            placeholder="gấp, apply, họp..."
+            placeholder="urgent, apply, meeting..."
             value={rule.required_keywords.join(", ")}
             onChange={(e) =>
               onChange({ ...rule, required_keywords: parseCsv(e.target.value) })
@@ -167,10 +167,10 @@ const ScopeRuleEditor: React.FC<ScopeRuleEditorProps> = ({
           />
         </label>
         <label className="assistant-field">
-          <span>Bỏ qua người gửi / nhóm</span>
+          <span>Ignore senders / groups</span>
           <input
             type="text"
-            placeholder="Bot, Quảng cáo..."
+            placeholder="Bot, Ads, Newsletter..."
             value={rule.ignored_senders.join(", ")}
             onChange={(e) =>
               onChange({ ...rule, ignored_senders: parseCsv(e.target.value) })
@@ -191,9 +191,9 @@ export const AssistantPanel: React.FC = () => {
 
   const [testApp, setTestApp] = useState("Zalo");
   const [testScope, setTestScope] = useState<ChatScope>("private");
-  const [testSender, setTestSender] = useState("Anh Minh");
-  const [testGroup, setTestGroup] = useState("Team Dự Án");
-  const [testBody, setTestBody] = useState("Chiều nay 15h họp chốt kế hoạch nhé!");
+  const [testSender, setTestSender] = useState("Alex");
+  const [testGroup, setTestGroup] = useState("Project Team");
+  const [testBody, setTestBody] = useState("Sync at 3 PM today to finalize the plan!");
 
   const loadAll = useCallback(async () => {
     try {
@@ -225,12 +225,12 @@ export const AssistantPanel: React.FC = () => {
       });
       if (res.ok) {
         setConfig(await res.json());
-        setSaveNote("Đã lưu cấu hình trợ lý!");
+        setSaveNote("Assistant settings saved!");
       } else {
-        setSaveNote("Lưu thất bại.");
+        setSaveNote("Failed to save settings.");
       }
     } catch {
-      setSaveNote("Không kết nối được daemon.");
+      setSaveNote("Cannot connect to daemon.");
     } finally {
       setSaving(false);
       window.setTimeout(() => setSaveNote(null), 2500);
@@ -284,7 +284,7 @@ export const AssistantPanel: React.FC = () => {
         ...DEFAULT_CONFIG,
         ai: config.ai,
       });
-      setSaveNote("Đã nạp mẫu: Cân bằng (Riêng tư No-AI · Nhóm AI). Bấm Lưu cài đặt để áp dụng.");
+      setSaveNote("Loaded preset: Balanced (Private No-AI · Group AI). Click Save Settings to apply.");
     } else if (presetId === "strict_no_ai") {
       setConfig({
         ...DEFAULT_CONFIG,
@@ -292,7 +292,7 @@ export const AssistantPanel: React.FC = () => {
         group_rule: { ...DEFAULT_CONFIG.group_rule, processing_mode: "no_ai" },
         ai: config.ai,
       });
-      setSaveNote("Đã nạp mẫu: 100% No-AI (Bảo mật tuyệt đối). Bấm Lưu cài đặt để áp dụng.");
+      setSaveNote("Loaded preset: 100% No-AI (Maximum Privacy). Click Save Settings to apply.");
     } else {
       setConfig({
         ...DEFAULT_CONFIG,
@@ -300,8 +300,8 @@ export const AssistantPanel: React.FC = () => {
           ...DEFAULT_CONFIG.private_rule,
           processing_mode: "no_ai",
           delay_minutes: 5,
-          required_keywords: ["Apply", "Interview", "Deadline", "Urgent", "Phỏng vấn", "Offer"],
-          custom_template: "Việc gấp ({app}): {sender} — {preview} ({minutes}p chưa xem)",
+          required_keywords: ["Apply", "Interview", "Deadline", "Urgent", "Offer"],
+          custom_template: "Action needed ({app}): {sender} — {preview} ({minutes}m unread)",
         },
         group_rule: {
           ...DEFAULT_CONFIG.group_rule,
@@ -310,7 +310,7 @@ export const AssistantPanel: React.FC = () => {
         },
         ai: config.ai,
       });
-      setSaveNote("Đã nạp mẫu: Outlook & Apply (nhắc nhanh 5p). Bấm Lưu cài đặt để áp dụng.");
+      setSaveNote("Loaded preset: Outlook & Apply (5m fast reminder). Click Save Settings to apply.");
     }
     window.setTimeout(() => setSaveNote(null), 3500);
   };
@@ -320,14 +320,14 @@ export const AssistantPanel: React.FC = () => {
       {/* Starter Presets */}
       <div className="dash-section">
         <div className="section-header-row">
-          <div className="section-label">Mẫu cài đặt nhanh (Starter Presets)</div>
+          <div className="section-label">Starter Presets</div>
           <div className="seg-tabs">
             <button
               type="button"
               className="seg-btn"
               onClick={() => applyPreset("balanced")}
             >
-              Cân bằng (Mặc định)
+              Balanced (Default)
             </button>
             <button
               type="button"
@@ -354,15 +354,15 @@ export const AssistantPanel: React.FC = () => {
             <Bell size={15} />
             <div>
               <div className="section-label" style={{ marginBottom: 2 }}>
-                OS &amp; Browser Watchers ({watcherStatus?.platform ?? "macos"} · Hợp pháp)
+                OS &amp; Browser Watchers ({watcherStatus?.platform ?? "macos"} · Compliant)
               </div>
               <div className="assistant-sub">
                 <strong>Notification DB:</strong>{" "}
-                {watcherStatus?.detail ?? "Đọc thông báo hệ thống (read-only)."}
+                {watcherStatus?.detail ?? "Read-only OS notification listener."}
               </div>
               <div className="assistant-sub">
                 <strong>Browser / Outlook (AXUIElement):</strong>{" "}
-                {watcherStatus?.browser_ax?.detail ?? "Đang khởi tạo..."}
+                {watcherStatus?.browser_ax?.detail ?? "Initializing..."}
               </div>
             </div>
           </div>
@@ -373,7 +373,7 @@ export const AssistantPanel: React.FC = () => {
                 checked={config.enabled}
                 onChange={(e) => setConfig({ ...config, enabled: e.target.checked })}
               />
-              <span>Trợ lý</span>
+              <span>Assistant</span>
             </label>
             <label className="assistant-switch">
               <input
@@ -387,7 +387,7 @@ export const AssistantPanel: React.FC = () => {
             </label>
             <button className="btn-pill resume" onClick={handleSave} disabled={saving}>
               <Save size={12} />
-              {saving ? "Đang lưu..." : "Lưu cài đặt"}
+              {saving ? "Saving..." : "Save Settings"}
             </button>
           </div>
         </div>
@@ -398,14 +398,14 @@ export const AssistantPanel: React.FC = () => {
       <div className="dash-section" data-tour="assistant-rules">
         <div className="dash-grid-2">
           <ScopeRuleEditor
-            title="Tin nhắn riêng tư (1-1)"
-            subtitle="Mặc định KHÔNG dùng AI · tự nhắc theo mẫu"
+            title="Private Messages (1-on-1)"
+            subtitle="Defaults to No-AI · local custom template"
             rule={config.private_rule}
             onChange={(private_rule) => setConfig({ ...config, private_rule })}
           />
           <ScopeRuleEditor
-            title="Tin nhắn hội nhóm (Group)"
-            subtitle="Tuỳ chọn Dùng AI tóm tắt hoặc Rule nội bộ"
+            title="Group Chats"
+            subtitle="Choose AI Summary or local Rule-based"
             rule={config.group_rule}
             onChange={(group_rule) => setConfig({ ...config, group_rule })}
           />
@@ -416,9 +416,9 @@ export const AssistantPanel: React.FC = () => {
       <div className="dash-section">
         <div className="dash-grid-2">
           <div className="dash-card">
-            <div className="section-label">Ứng dụng theo dõi &amp; Giờ yên tĩnh</div>
+            <div className="section-label">Watched Apps &amp; Quiet Hours</div>
             <label className="assistant-field">
-              <span>Ứng dụng / Trình duyệt (cách nhau dấu phẩy)</span>
+              <span>Apps / Browsers (comma-separated)</span>
               <input
                 type="text"
                 value={config.watched_apps.join(", ")}
@@ -429,7 +429,7 @@ export const AssistantPanel: React.FC = () => {
             </label>
             <div className="assistant-grid-2">
               <label className="assistant-field">
-                <span>Quiet Hours bắt đầu</span>
+                <span>Quiet Hours Start</span>
                 <input
                   type="text"
                   placeholder="23:00"
@@ -443,7 +443,7 @@ export const AssistantPanel: React.FC = () => {
                 />
               </label>
               <label className="assistant-field">
-                <span>Quiet Hours kết thúc</span>
+                <span>Quiet Hours End</span>
                 <input
                   type="text"
                   placeholder="07:00"
@@ -460,7 +460,7 @@ export const AssistantPanel: React.FC = () => {
           </div>
 
           <div className="dash-card">
-            <div className="section-label">Cấu hình AI (chỉ gọi khi chọn Dùng AI)</div>
+            <div className="section-label">AI Config (used only when Use AI is selected)</div>
             <div className="assistant-grid-2">
               <label className="assistant-field">
                 <span>Endpoint (Ollama local)</span>
@@ -490,7 +490,7 @@ export const AssistantPanel: React.FC = () => {
               </label>
             </div>
             <label className="assistant-field">
-              <span>System Prompt tóm tắt</span>
+              <span>Summary System Prompt</span>
               <textarea
                 rows={2}
                 value={config.ai.system_prompt}
@@ -508,7 +508,7 @@ export const AssistantPanel: React.FC = () => {
 
       {/* Quick Test Simulator */}
       <div className="dash-section" data-tour="assistant-test">
-        <div className="section-label">Thử nghiệm bong bóng nhắc nhở</div>
+        <div className="section-label">Test Reminder Bubble</div>
         <div className="assistant-test-row">
           <select
             className="filter-select"
@@ -526,13 +526,13 @@ export const AssistantPanel: React.FC = () => {
             value={testScope}
             onChange={(e) => setTestScope(e.target.value as ChatScope)}
           >
-            <option value="private">Riêng tư (1-1)</option>
-            <option value="group">Hội nhóm (Group)</option>
+            <option value="private">Private (1-on-1)</option>
+            <option value="group">Group Chat</option>
           </select>
           <input
             type="text"
             className="assistant-input-sm"
-            placeholder="Người gửi"
+            placeholder="Sender"
             value={testSender}
             onChange={(e) => setTestSender(e.target.value)}
           />
@@ -540,7 +540,7 @@ export const AssistantPanel: React.FC = () => {
             <input
               type="text"
               className="assistant-input-sm"
-              placeholder="Tên nhóm"
+              placeholder="Group name"
               value={testGroup}
               onChange={(e) => setTestGroup(e.target.value)}
             />
@@ -548,24 +548,24 @@ export const AssistantPanel: React.FC = () => {
           <input
             type="text"
             className="assistant-test-body"
-            placeholder="Nội dung tin nhắn..."
+            placeholder="Message preview..."
             value={testBody}
             onChange={(e) => setTestBody(e.target.value)}
           />
           <button className="btn-pill resume" onClick={handleTest}>
             <Send size={12} />
-            Gửi test lên Pet
+            Send Test to Pet
           </button>
         </div>
       </div>
 
       {/* Tracked Reminders List */}
       <div className="dash-section calls-section">
-        <div className="section-label">Tin nhắn đang theo dõi ({reminders.length})</div>
+        <div className="section-label">Tracked Messages ({reminders.length})</div>
         <div className="calls-list">
           {reminders.length === 0 ? (
             <div className="empty-state">
-              Chưa có thông báo nào. Bấm &ldquo;Gửi test lên Pet&rdquo; hoặc chờ Notification / Browser Watcher.
+              No tracked messages yet. Click &ldquo;Send Test to Pet&rdquo; or wait for Notification / Browser Watcher.
             </div>
           ) : (
             reminders.map((r) => (
@@ -592,14 +592,14 @@ export const AssistantPanel: React.FC = () => {
                     <button
                       className="btn-mini"
                       onClick={() => handleAck(r.id, "replied")}
-                      title="Đánh dấu đã trả lời"
+                      title="Mark as replied"
                     >
                       <Check size={12} />
                     </button>
                     <button
                       className="btn-mini"
                       onClick={() => handleAck(r.id, "snooze", 15)}
-                      title="Nhắc lại sau 15 phút"
+                      title="Snooze 15 minutes"
                     >
                       <Clock size={12} />
                     </button>

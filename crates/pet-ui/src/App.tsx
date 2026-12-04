@@ -503,20 +503,20 @@ export const App: React.FC = () => {
                 className="bubble-btn primary"
                 onClick={() => ackActiveReminder("replied")}
               >
-                Đã rep
+                Replied
               </button>
               <button
                 type="button"
                 className="bubble-btn"
                 onClick={() => ackActiveReminder("snooze", 15)}
               >
-                15p nữa
+                15m later
               </button>
               <button
                 type="button"
                 className="bubble-btn"
                 onClick={() => ackActiveReminder("dismiss")}
-                title="Đóng"
+                title="Dismiss"
               >
                 ✕
               </button>

@@ -177,7 +177,7 @@ function renderAetherFox({
 export const AETHER_FOX_SKIN: PetSkinDefinition = {
   id: "aether-fox",
   name: "Aether Fox",
-  subtitle: "Cáo năng lượng mặc định với visor & hào quang tiến hóa",
+  subtitle: "Default energy fox with cyber visor & evolution aura",
   badge: "Default",
   render: renderAetherFox,
 };

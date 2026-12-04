@@ -129,8 +129,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div className="dash-title">AetherPet Observability Dashboard</div>
           <div className="dash-sub">
             <span className={`dot ${connected ? "online" : "offline"}`} />
-            {connected ? `Daemon (${collectorMode})` : "Offline / Demo"} · Phiên
-            hiện tại: {sessionTokens.toLocaleString()} tok · $
+            {connected ? `Daemon (${collectorMode})` : "Offline / Demo"} · Session:{" "}
+            {sessionTokens.toLocaleString()} tok · $
             {sessionCostUsd.toFixed(4)}
           </div>
         </div>
@@ -138,10 +138,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <button
             className="btn-pill"
             onClick={() => setTourOpen(true)}
-            title="Mở Product Tour hướng dẫn sử dụng"
+            title="Open Product Tour"
           >
             <HelpCircle size={12} />
-            Hướng dẫn
+            Tour
           </button>
           <button className="btn-icon" onClick={onRefresh} title="Refresh Data">
             <RefreshCw size={14} />
@@ -187,10 +187,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div>
             <div className="pet-level-title">{petLevel.title}</div>
             <div className="pet-level-xp-text" title={`${petLevel.totalXp.toLocaleString()} tok`}>
-              Tổng XP: {formatXp(petLevel.totalXp)} tok
+              Total XP: {formatXp(petLevel.totalXp)} tok
               {!petLevel.isMaxLevel && petLevel.nextTitle
-                ? ` · Tiếp theo: Lv.${petLevel.level + 1} (${petLevel.nextTitle})`
-                : " · Cấp tối đa!"}
+                ? ` · Next: Lv.${petLevel.level + 1} (${petLevel.nextTitle})`
+                : " · Max Level!"}
             </div>
           </div>
         </div>
@@ -204,7 +204,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             <span>
               {petLevel.isMaxLevel
                 ? "100%"
-                : `Còn ${formatXp(petLevel.xpRemaining)} tok`}
+                : `${formatXp(petLevel.xpRemaining)} tok left`}
             </span>
           </div>
           <div className="pet-level-bar-track">
@@ -233,14 +233,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
             className={`seg-btn ${activeTab === "assistant" ? "active" : ""}`}
             onClick={() => setActiveTab("assistant")}
           >
-            Trợ lý &amp; Nhắc nhở
+            Assistant &amp; Reminders
           </button>
           <button
             type="button"
             className={`seg-btn ${activeTab === "pet" ? "active" : ""}`}
             onClick={() => setActiveTab("pet")}
           >
-            Cài đặt Pet
+            Pet Settings
           </button>
         </div>
       </div>
@@ -255,9 +255,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
       <div className="skin-picker-section" data-tour="pet-skins">
         <div className="skin-picker-header">
           <div>
-            <div className="skin-picker-title">Ngoại hình Pet</div>
+            <div className="skin-picker-title">Pet Appearance</div>
             <div className="skin-picker-sub">
-              Chọn nhân vật hiển thị trên desktop · đồng bộ tức thì
+              Choose the character shown on your desktop · syncs instantly
             </div>
           </div>
           <div className="seg-group">
@@ -319,7 +319,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       {/* KPI Cards: Today / Week / Month */}
       <div className="kpi-grid" data-tour="llm-kpis">
         <div className="kpi-card">
-          <div className="kpi-label">Hôm nay ({todaySummary?.period ?? "—"})</div>
+          <div className="kpi-label">Today ({todaySummary?.period ?? "—"})</div>
           <div className="kpi-value">
             {todaySummary
               ? formatTok(
@@ -335,7 +335,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </div>
         </div>
         <div className="kpi-card">
-          <div className="kpi-label">Tuần này ({weekSummary?.period ?? "—"})</div>
+          <div className="kpi-label">This Week ({weekSummary?.period ?? "—"})</div>
           <div className="kpi-value">
             {weekSummary
               ? formatTok(
@@ -351,7 +351,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </div>
         </div>
         <div className="kpi-card">
-          <div className="kpi-label">Tháng này ({monthSummary?.period ?? "—"})</div>
+          <div className="kpi-label">This Month ({monthSummary?.period ?? "—"})</div>
           <div className="kpi-value">
             {monthSummary
               ? formatTok(
@@ -373,7 +373,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         <div className="analytics-card">
           <div className="section-label">Theo Agent (Process)</div>
           {processStats.length === 0 ? (
-            <div className="empty-state">Chưa có dữ liệu Agent.</div>
+            <div className="empty-state">No agent data yet.</div>
           ) : (
             <div className="process-bars">
               {processStats.map((p) => {
@@ -404,7 +404,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         <div className="analytics-card">
           <div className="section-label">Theo Provider</div>
           {providerStats.length === 0 ? (
-            <div className="empty-state">Chưa có dữ liệu Provider.</div>
+            <div className="empty-state">No provider data yet.</div>
           ) : (
             <div className="process-bars">
               {providerStats.map((p) => {
@@ -435,7 +435,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
         <div className="analytics-card">
           <div className="section-header-row">
-            <div className="section-label">Tổng kết theo thời gian</div>
+            <div className="section-label">Usage by Period</div>
             <div className="seg-tabs">
               {(["day", "week", "month"] as Granularity[]).map((g) => (
                 <button
@@ -443,13 +443,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   className={`seg-btn ${granularity === g ? "active" : ""}`}
                   onClick={() => setGranularity(g)}
                 >
-                  {g === "day" ? "Ngày" : g === "week" ? "Tuần" : "Tháng"}
+                  {g === "day" ? "Day" : g === "week" ? "Week" : "Month"}
                 </button>
               ))}
             </div>
           </div>
           {activePeriodStats.length === 0 ? (
-            <div className="empty-state">Chưa có lịch sử.</div>
+            <div className="empty-state">No history yet.</div>
           ) : (
             <div className="process-bars">
               {activePeriodStats.slice(0, 8).map((p) => {
@@ -480,7 +480,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       <div className="dash-section calls-section">
         <div className="section-header-row">
           <div className="section-label">
-            Lịch sử gọi LLM ({filteredCalls.length})
+            Recent LLM Calls ({filteredCalls.length})
           </div>
           <div className="filter-row">
             <select
@@ -488,7 +488,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               value={agentFilter}
               onChange={(e) => setAgentFilter(e.target.value)}
             >
-              <option value="ALL">Tất cả Agent</option>
+              <option value="ALL">All Agents</option>
               {processStats.map((p) => (
                 <option key={p.process_name} value={p.process_name}>
                   {p.process_name}
@@ -500,7 +500,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               value={providerFilter}
               onChange={(e) => setProviderFilter(e.target.value)}
             >
-              <option value="ALL">Tất cả Provider</option>
+              <option value="ALL">All Providers</option>
               {providerStats.map((p) => (
                 <option key={p.provider} value={p.provider}>
                   {p.provider}
@@ -512,7 +512,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         <div className="calls-list">
           {filteredCalls.length === 0 ? (
             <div className="empty-state">
-              Chưa có cuộc gọi nào khớp bộ lọc (hoặc bấm ✨ để giả lập).
+              No LLM calls match the current filters yet.
             </div>
           ) : (
             filteredCalls.map((c, idx) => {

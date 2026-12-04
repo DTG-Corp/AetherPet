@@ -46,9 +46,9 @@ const IMPORTANT_TITLE_KEYWORDS: &[&str] = &[
     "deadline",
     "urgent",
     "interview",
-    "phỏng vấn",
-    "hợp đồng",
-    "nhắc nhở",
+    "offer",
+    "contract",
+    "reminder",
     "unread",
 ];
 
@@ -100,7 +100,7 @@ pub fn classify_window_title(
     }
 
     let sender = if let Some(n) = unread {
-        format!("{app_name} ({n} chưa đọc)")
+        format!("{app_name} ({n} unread)")
     } else {
         app_name.to_string()
     };
@@ -162,7 +162,7 @@ pub fn spawn_browser_ax_watcher(
                     let mut st = ax_status.lock().await;
                     st.available = false;
                     st.scanned_windows = 0;
-                    st.detail = "Cần cấp quyền Accessibility (Trợ năng) trong System Settings → Privacy & Security → Accessibility để đọc tab Outlook/Browser.".to_string();
+                    st.detail = "Accessibility permission required in System Settings → Privacy & Security → Accessibility to read Outlook/Browser tabs.".to_string();
                     continue;
                 }
 
@@ -192,7 +192,7 @@ pub fn spawn_browser_ax_watcher(
                 st.available = true;
                 st.scanned_windows = scanned;
                 st.matched_count += newly_matched;
-                st.detail = format!("Active (AXUIElement · {scanned} cửa sổ trình duyệt/Outlook)");
+                st.detail = format!("Active (AXUIElement · {scanned} browser/Outlook windows)");
             }
         }
     });
@@ -412,7 +412,7 @@ mod tests {
         .expect("should match outlook unread");
         assert_eq!(outlook.app_name, "Google Chrome");
         assert_eq!(outlook.chat_scope, ChatScope::Private);
-        assert!(outlook.sender.contains("4 chưa đọc"));
+        assert!(outlook.sender.contains("4 unread"));
 
         let apply_tab = classify_window_title(
             "Safari",

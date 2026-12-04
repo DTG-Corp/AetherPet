@@ -257,7 +257,7 @@ impl Default for AssistantConfig {
                 processing_mode: ProcessingMode::NoAi,
                 delay_minutes: 15,
                 repeat_interval_minutes: 30,
-                custom_template: "Tin nhắn riêng từ {sender} ({app}) đã {minutes} phút chưa trả lời!".to_string(),
+                custom_template: "Private message from {sender} ({app}) has been waiting {minutes}m for a reply!".to_string(),
                 required_keywords: Vec::new(),
                 ignored_senders: Vec::new(),
             },
@@ -266,7 +266,7 @@ impl Default for AssistantConfig {
                 processing_mode: ProcessingMode::UseAi,
                 delay_minutes: 10,
                 repeat_interval_minutes: 60,
-                custom_template: "Nhóm {group} ({app}) có tin từ {sender} chưa xem ({minutes}p): {preview}".to_string(),
+                custom_template: "Group {group} ({app}) has an unread message from {sender} ({minutes}m): {preview}".to_string(),
                 required_keywords: Vec::new(),
                 ignored_senders: Vec::new(),
             },
@@ -276,7 +276,7 @@ impl Default for AssistantConfig {
                 endpoint_url: "http://127.0.0.1:11434/v1/chat/completions".to_string(),
                 model: "qwen2.5:7b".to_string(),
                 api_key: String::new(),
-                system_prompt: "Tóm tắt ngắn gọn tối đa 1-2 câu tiếng Việt nội dung quan trọng từ tin nhắn hội nhóm sau để hiển thị trên bong bóng nhắc nhở:".to_string(),
+                system_prompt: "Summarize the key point from this group chat message in 1-2 concise English sentences for a desktop reminder bubble:".to_string(),
             },
         }
     }

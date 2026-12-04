@@ -61,9 +61,9 @@ impl AiSummarizer for HttpAiSummarizer {
             };
 
             let user_content = format!(
-                "Ứng dụng: {}\nNhóm: {}\nNgười gửi: {}\nThời gian chưa xem: {} phút\nNội dung: {}",
+                "App: {}\nGroup: {}\nSender: {}\nUnreplied minutes: {}m\nMessage: {}",
                 record.app_name,
-                record.group_name.as_deref().unwrap_or("Hội nhóm"),
+                record.group_name.as_deref().unwrap_or("Group"),
                 record.sender,
                 unreplied_minutes,
                 record.last_preview
@@ -143,7 +143,7 @@ impl RuleBasedProcessor {
         record: &AssistantReminderRecord,
         unreplied_minutes: u64,
     ) -> String {
-        let group_label = record.group_name.as_deref().unwrap_or("Nhóm");
+        let group_label = record.group_name.as_deref().unwrap_or("Group");
         template
             .replace("{sender}", &record.sender)
             .replace("{app}", &record.app_name)
